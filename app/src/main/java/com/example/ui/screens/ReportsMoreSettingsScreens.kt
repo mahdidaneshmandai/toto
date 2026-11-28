@@ -1,0 +1,543 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import com.example.data.model.DarkModePref
+import com.example.data.staticdata.SpeciesData
+import com.example.domain.service.PremiumService
+import com.example.domain.service.WeightService
+import com.example.notifications.NotificationService
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.PremiumGate
+import com.example.ui.components.VetDisclaimerBanner
+import com.example.ui.viewmodel.AppViewModel
+import com.example.ui.viewmodel.ParrotUiState
+import com.example.util.JalaliUtils
+import com.example.util.PersianDigits
+import kotlinx.coroutines.launch
+
+// صفحه گزارش دامپزشکی A4 (چاپ PDF) و پشتیبان‌گیری/بازیابی JSON (ویژه)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReportsScreen(
+    state: ParrotUiState,
+    viewModel: AppViewModel,
+    initialBirdId: String?,
+    onUpgradeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var chosenBirdId by remember(initialBirdId, state.selectedBird) {
+        mutableStateOf(initialBirdId ?: state.selectedBird?.id ?: state.birds.firstOrNull()?.id)
+    }
+    val bird = state.birds.firstOrNull { it.id == chosenBirdId } ?: state.birds.firstOrNull()
+
+    var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val json = viewModel.buildBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    viewModel.showToast("فایل پشتیبان با موفقیت ذخیره شد.")
+                } catch (_: Exception) {
+                    viewModel.showToast("خطا در ذخیره فایل پشتیبان.")
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!text.isNullOrBlank()) {
+                    pendingRestoreJson = text
+                } else {
+                    viewModel.showToast("فایل انتخاب‌شده خالی است.")
+                }
+            } catch (_: Exception) {
+                viewModel.showToast("خطا در خواندن فایل انتخاب‌شده.")
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("گزارش دامپزشکی و پشتیبان‌گیری", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+
+        PremiumGate(
+            isPremium = state.limits.canExportPdf && state.limits.canBackup,
+            featureTitle = "گزارش PDF دامپزشکی و پشتیبان‌گیری JSON",
+            description = "خروجی حرفه‌ای A4 با نمودار وزن، دارو و ویزیت‌ها و همچنین پشتیبان‌گیری کامل اطلاعات در نسخه ویژه فعال است.",
+            onUpgradeClick = onUpgradeClick
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (state.birds.isEmpty() || bird == null) {
+                    EmptyStateCard(
+                        title = "پرنده‌ای برای گزارش وجود ندارد",
+                        subtitle = "ابتدا یک پرنده اضافه کنید یا از بخش تنظیمات داده‌ی نمونه را بارگذاری کنید."
+                    )
+                } else {
+                    Text("انتخاب پرنده برای گزارش A4", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.birds.forEach { b ->
+                            FilterChip(
+                                selected = b.id == bird.id,
+                                onClick = { chosenBirdId = b.id },
+                                label = { Text(b.name) }
+                            )
+                        }
+                    }
+
+                    val birdWeights = state.weights.filter { it.birdId == bird.id }
+                    val stats = WeightService.computeStats(birdWeights)
+                    val sp = SpeciesData.findById(bird.speciesId)
+
+                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("پیش‌نمایش گزارش ${bird.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("گونه: ${sp?.nameFa ?: "نامشخص"} · سن: ${JalaliUtils.ageText(bird.birthday)}", style = MaterialTheme.typography.bodySmall)
+                            Text("تاریخ صدور: ${JalaliUtils.formatJalali(JalaliUtils.todayISO(), "long")}", style = MaterialTheme.typography.bodySmall)
+                            Text("تعداد رکوردهای وزن: ${PersianDigits.toFa(birdWeights.size)} · آخرین وزن: ${stats.latestGrams?.let { "${PersianDigits.toFa(it, 1)} گرم" } ?: "—"}", style = MaterialTheme.typography.bodySmall)
+                            val activeOrdersCount = state.vetOrders.count { it.birdId == bird.id && !it.completed }
+                            Text("ویزیت‌ها: ${PersianDigits.toFa(state.vetVisits.count { it.birdId == bird.id })} · داروها: ${PersianDigits.toFa(state.medications.count { it.birdId == bird.id })} · دستورات فعال پزشک: ${PersianDigits.toFa(activeOrdersCount)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Button(
+                        onClick = { viewModel.printBirdReport(context, bird) },
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("print_pdf_report_btn")
+                    ) {
+                        Icon(Icons.Default.Print, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ساخت گزارش A4 / ذخیره PDF")
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text("پشتیبان‌گیری آفلاین (JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "تمامی پروفایل‌ها، وزن‌ها، یادآورها و سوابق پزشکی را به صورت فایل JSON روی گوشی ذخیره و بازیابی کنید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            val dateStamp = JalaliUtils.todayISO().replace("-", "")
+                            exportLauncher.launch("parrotyar-backup-$dateStamp.json")
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("export_backup_btn")
+                    ) {
+                        Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("خروجی پشتیبان")
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("import_backup_btn")
+                    ) {
+                        Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("بازیابی فایل")
+                    }
+                }
+            }
+        }
+
+        VetDisclaimerBanner()
+    }
+
+    pendingRestoreJson?.let { json ->
+        ConfirmActionDialog(
+            title = "جایگزینی کل داده‌ها",
+            message = "با بازیابی این فایل، تمام اطلاعات فعلی جایگزین کل داده‌های فایل پشتیبان می‌شود. ادامه می‌دهید؟",
+            confirmLabel = "بله، بازیابی شود",
+            isDestructive = true,
+            onConfirm = {
+                viewModel.restoreFromJson(json)
+                pendingRestoreJson = null
+            },
+            onDismiss = { pendingRestoreJson = null }
+        )
+    }
+}
+
+// صفحه «بیشتر»: دسترسی به آموزش، تولیدمثل، گزارش‌ها، نسخه ویژه و تنظیمات
+@Composable
+fun MoreScreen(
+    selectedBirdId: String?,
+    isPremium: Boolean,
+    onOpenTraining: (String) -> Unit,
+    onOpenBreeding: (String) -> Unit,
+    onOpenReports: () -> Unit,
+    onOpenPremium: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Card(
+                onClick = onOpenPremium,
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isPremium) MaterialTheme.colorScheme.tertiaryContainer
+                    else MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                    Icon(Icons.Default.WorkspacePremium, contentDescription = null, modifier = Modifier.size(34.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isPremium) "نسخه ویژه فعال است" else "ارتقا به طوطی‌یار ویژه",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isPremium) "تمام امکانات نامحدود باز هستند" else "پرداخت یک‌باره · بدون اشتراک ماهانه",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
+                }
+            }
+        }
+
+        if (selectedBirdId != null) {
+            item {
+                MoreRowItem("آموزش و دایره لغات", "ثبت تمرین، کلمات و ۱۲ مقاله آموزشی", Icons.Default.School) {
+                    onOpenTraining(selectedBirdId)
+                }
+            }
+            item {
+                MoreRowItem("ثبت رویدادهای تولیدمثل", "تخم‌گذاری، جوجه و آمار دوره", Icons.Default.Egg) {
+                    onOpenBreeding(selectedBirdId)
+                }
+            }
+        }
+
+        item {
+            MoreRowItem("گزارش دامپزشک (PDF) و پشتیبان", "چاپ A4 فارسی و خروجی JSON", Icons.Default.PictureAsPdf, onClick = onOpenReports)
+        }
+        item {
+            MoreRowItem("تنظیمات و حریم خصوصی", "تم تاریک، اعلان‌ها، داده‌های نمونه و نسخه برنامه", Icons.Default.Settings, onClick = onOpenSettings)
+        }
+    }
+}
+
+@Composable
+private fun MoreRowItem(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Default.ChevronLeft, contentDescription = null)
+        }
+    }
+}
+
+// صفحه ارتقا به نسخه ویژه (یکبار پرداخت)
+@Composable
+fun PremiumScreen(
+    isPremium: Boolean,
+    onPurchaseClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val benefits = listOf(
+        "ثبت نامحدود پروفایل طوطی‌ها",
+        "یادآورهای نامحدود و نوبت‌دهی هوشمند",
+        "دسترسی کامل به تمامی ۱۲ راهنمای جامع گونه‌ها",
+        "باز شدن کامل فهرست ۸۵+ خوراکی مجاز و سمی",
+        "نمودار وزن نامحدود (۱ سال و تمام تاریخچه)",
+        "تولید گزارش PDF آماده چاپ A4 برای دامپزشک",
+        "خروجی و بازیابی کامل فایل پشتیبان JSON",
+        "مدیریت سوابق تولیدمثل و تخم‌گذاری"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(22.dp)
+            ) {
+                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.height(8.dp))
+                Text("طوطی‌یار ویژه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("یک‌بار پرداخت همیشگی، بدون تمدید ماهانه", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = PremiumService.PREMIUM_PRICE_TEXT,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                benefits.forEach { b ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(b, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        if (isPremium) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "نسخه ویژه روی این دستگاه فعال است.",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            Button(
+                onClick = onPurchaseClick,
+                modifier = Modifier.fillMaxWidth().height(54.dp).testTag("purchase_premium_btn")
+            ) {
+                Text("خرید نسخه ویژه (${PremiumService.PREMIUM_PRICE_TEXT})")
+            }
+        }
+    }
+}
+
+// صفحه تنظیمات: حالت تاریک، اعلان‌ها، داده نمونه، حریم خصوصی و قفل‌گشای مخفی ۷ ضربه روی نسخه
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: ParrotUiState,
+    viewModel: AppViewModel,
+    onOpenReports: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val integrity by viewModel.integrityReport.collectAsStateWithLifecycle()
+    var versionTaps by remember { mutableIntStateOf(0) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.setNotificationsEnabled(granted)
+        if (!granted) {
+            viewModel.showToast("دسترسی اعلان توسط سیستم رد شد.")
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // ظاهر برنامه
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("ظاهر و حالت تاریک", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DarkModePref.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.settings.darkMode == mode,
+                            onClick = { viewModel.setDarkMode(mode) },
+                            label = { Text(mode.labelFa) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // اعلان‌ها
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("اعلان یادآورها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Switch(
+                        checked = state.settings.notificationsEnabled,
+                        onCheckedChange = { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !NotificationService.hasNotificationPermission(context)
+                            ) {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setNotificationsEnabled(enable)
+                            }
+                        }
+                    )
+                }
+                Text(
+                    text = "برای دریافت منظم اعلان‌ها، بهینه‌سازی باتری گوشی را برای طوطی‌یار غیرفعال بگذارید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // داده‌های نمونه و پشتیبان
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("مدیریت داده‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { viewModel.loadDemoData(finishOnboarding = false) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("بارگذاری نمونه")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.clearDemoData() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("حذف داده نمونه")
+                    }
+                }
+                Button(onClick = onOpenReports, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("پشتیبان‌گیری و گزارش PDF")
+                }
+            }
+        }
+
+        // حریم خصوصی، امنیت و درباره برنامه
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("حریم خصوصی و امنیت برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "تمام اطلاعات پرنده‌های شما فقط روی گوشی ذخیره می‌شود، هیچ حساب کاربری ساخته نمی‌شود و اتصال اینترنت تنها هنگام باز کردن مجله روزانه استفاده می‌گردد.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.VerifiedUser,
+                            contentDescription = "وضعیت منبع نصب",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "منبع نصب: ${integrity.installerLabelFa}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (BuildConfig.DEBUG) {
+                                versionTaps += 1
+                                if (versionTaps >= 7) {
+                                    versionTaps = 0
+                                    viewModel.toggleDevPremium()
+                                }
+                            }
+                        }
+                        .padding(vertical = 6.dp)
+                        .testTag("settings_version_row")
+                ) {
+                    Text("درباره طوطی‌یار · نسخه ۱٫۰٫۰", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = if (state.settings.isPremium) "نسخه ویژه" else "نسخه رایگان",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}

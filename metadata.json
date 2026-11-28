@@ -1,0 +1,6 @@
+{
+  "name": "طوطی‌یار",
+  "description": "همراه آفلاین نگهداری، تغذیه، وزن و سلامت طوطی‌ها",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

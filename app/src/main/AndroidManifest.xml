@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- دسترسی اینترنت برای مجله علمی روزانه طوطی‌سانان (فقط HTTPS) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- دسترسی اعلان برای یادآورهای نگهداری، ویزیت دامپزشک و داروهای طوطی در اندروید ۱۳ به بالا -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- شناسایی فروشگاه‌های رسمی (کافه‌بازار و مایکت) در اندروید ۱۱ به بالا بدون مجوز اضافه -->
+    <queries>
+        <package android:name="com.farsitel.bazaar" />
+        <package android:name="ir.mservices.market" />
+        <package android:name="com.android.vending" />
+        <intent>
+            <action android:name="ir.cafebazaar.pardakht.InAppBillingService.BIND" />
+        </intent>
+        <intent>
+            <action android:name="ir.mservices.market.InAppBillingService.BIND" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".ParrotYarApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MyApplication">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.MyApplication"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- گیرنده اعلان زمان‌بندی‌شده برای یادآورهای آفلاین -->
+        <receiver
+            android:name=".notifications.ReminderReceiver"
+            android:exported="false" />
+    </application>
+
+</manifest>
