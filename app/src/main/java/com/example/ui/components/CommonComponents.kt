@@ -414,36 +414,7 @@ fun VetTriageAlertCard(
     }
 }
 
-@Composable
-fun SectionHeader(
-    title: String,
-    actionText: String? = null,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
-        if (actionText != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(actionText)
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
+// SectionHeader در فایل SectionHeader.kt تعریف شده است.
 
 // آیکون متناظر با هر نوع مراقبت روزانه
 fun careTypeIcon(type: CareType): ImageVector = when (type) {

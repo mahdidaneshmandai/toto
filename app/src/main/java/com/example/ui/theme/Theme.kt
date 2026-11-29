@@ -15,22 +15,22 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.DarkModePref
 
 private val ParrotLightColors = lightColorScheme(
-    primary = TealPrimary,
+    primary = PrimaryBrand,
     onPrimary = Color.White,
-    primaryContainer = TealSoftLight,
-    onPrimaryContainer = TealDark,
-    secondary = AmberAccent,
-    onSecondary = Color(0xFF1F1600),
-    secondaryContainer = AmberSoftLight,
-    onSecondaryContainer = Color(0xFF5A3D00),
+    primaryContainer = PrimaryContainerLight,
+    onPrimaryContainer = PrimaryBrand,
+    secondary = LightTextSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = LightSurfaceVariant,
+    onSecondaryContainer = LightTextPrimary,
     tertiary = SuccessGreen,
     onTertiary = Color.White,
     tertiaryContainer = SuccessSoftLight,
-    onTertiaryContainer = Color(0xFF0A4721),
+    onTertiaryContainer = SuccessGreen,
     error = DangerRed,
     onError = Color.White,
     errorContainer = DangerSoftLight,
-    onErrorContainer = Color(0xFF7F1D1D),
+    onErrorContainer = DangerRed,
     background = LightBackground,
     onBackground = LightTextPrimary,
     surface = LightSurface,
@@ -38,26 +38,26 @@ private val ParrotLightColors = lightColorScheme(
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = LightTextSecondary,
     outline = LightOutline,
-    outlineVariant = Color(0xFFE1ECE9)
+    outlineVariant = LightOutlineVariant
 )
 
 private val ParrotDarkColors = darkColorScheme(
-    primary = Color(0xFF2DD4BF),
-    onPrimary = Color(0xFF00382F),
-    primaryContainer = TealSoftDark,
-    onPrimaryContainer = Color(0xFF99F6E4),
-    secondary = Color(0xFFFBBF24),
-    onSecondary = Color(0xFF3A2500),
-    secondaryContainer = AmberSoftDark,
-    onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = Color(0xFF4ADE80),
-    onTertiary = Color(0xFF003915),
+    primary = PrimaryBrandDark,
+    onPrimary = PrimaryOnDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = PrimaryContainerLight,
+    secondary = DarkTextSecondary,
+    onSecondary = DarkBackground,
+    secondaryContainer = DarkSurfaceVariant,
+    onSecondaryContainer = DarkTextPrimary,
+    tertiary = SuccessGreenDark,
+    onTertiary = SuccessOnDark,
     tertiaryContainer = SuccessSoftDark,
-    onTertiaryContainer = Color(0xFFBBF7D0),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
+    onTertiaryContainer = SuccessSoftLight,
+    error = DangerRedDark,
+    onError = DangerOnDark,
     errorContainer = DangerSoftDark,
-    onErrorContainer = Color(0xFFFECACA),
+    onErrorContainer = DangerSoftLight,
     background = DarkBackground,
     onBackground = DarkTextPrimary,
     surface = DarkSurface,
@@ -65,14 +65,14 @@ private val ParrotDarkColors = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkTextSecondary,
     outline = DarkOutline,
-    outlineVariant = Color(0xFF23332E)
+    outlineVariant = DarkOutlineVariant
 )
 
 private val ParrotShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(16.dp)
 )
 
 // تم مرکزی طوطی‌یار با پشتیبانی از حالت تاریک و چیدمان اجباری راست‌به‌چپ (RTL)
