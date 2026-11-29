@@ -118,31 +118,15 @@ class ParrotMagazineService(
     private val delayFn: suspend (Long) -> Unit = { ms -> delay(ms) }
 ) {
     private val cooldowns = ConcurrentHashMap<String, CooldownEntry>()
+    private val defaultCacheKey = "default"
 
-    private fun cacheKeyFor(topicHintFa: String?): String {
-        val trimmed = topicHintFa?.trim()?.takeIf { it.isNotEmpty() } ?: return "default"
-        return "topic_${trimmed.hashCode()}"
+    internal fun buildRequestUrl(dateISO: String): String {
+        val encodedDate = URLEncoder.encode(dateISO, "UTF-8")
+        return "$MAGAZINE_BASE_URL/daily?date=$encodedDate"
     }
 
-    internal fun buildRequestUrl(
-        dateISO: String,
-        topicHintFa: String?,
-        speciesFocusFa: String?
-    ): String {
-        val queryParams = buildList {
-            add("date=${URLEncoder.encode(dateISO, "UTF-8")}")
-            if (!topicHintFa.isNullOrBlank()) {
-                add("topic=${URLEncoder.encode(topicHintFa.trim(), "UTF-8")}")
-            }
-            if (!speciesFocusFa.isNullOrBlank()) {
-                add("species=${URLEncoder.encode(speciesFocusFa.trim(), "UTF-8")}")
-            }
-        }.joinToString("&")
-        return "$MAGAZINE_BASE_URL/daily?$queryParams"
-    }
-
-    suspend fun getCachedEdition(topicHintFa: String? = null): Pair<String, List<MagazineArticle>>? {
-        val exact = repository.getMagazineCache(cacheKeyFor(topicHintFa))
+    suspend fun getCachedEdition(): Pair<String, List<MagazineArticle>>? {
+        val exact = repository.getMagazineCache(defaultCacheKey)
         val entry = exact ?: repository.getLatestMagazineCache() ?: return null
         val parsed = runCatching { parseArticlesJson(entry.jsonPayload, entry.dateISO) }.getOrNull() ?: return null
         if (parsed.isEmpty()) return null
@@ -150,13 +134,10 @@ class ParrotMagazineService(
     }
 
     suspend fun fetchDailyMagazine(
-        speciesFocusFa: String?,
-        topicHintFa: String? = null,
         forceRefresh: Boolean = false
     ): MagazineUiState {
         val todayISO = todayIsoProvider()
-        val key = cacheKeyFor(topicHintFa)
-        val cached = getCachedEdition(topicHintFa)
+        val cached = getCachedEdition()
 
         if (!forceRefresh && cached != null && cached.first == todayISO) {
             return MagazineUiState.Success(
@@ -168,7 +149,7 @@ class ParrotMagazineService(
         }
 
         // رعایت زمان انتظار اعلام‌شده از سمت سرور در کدهای ۵۰۳ و ۴۲۹
-        val cooldown = cooldowns[key]
+        val cooldown = cooldowns[defaultCacheKey]
         if (cooldown != null && nowMs() < cooldown.untilMs) {
             return if (cooldown.statusCode == 503 && cached == null) {
                 MagazineUiState.Empty("مجله در حال آماده‌سازی است")
@@ -181,7 +162,7 @@ class ParrotMagazineService(
             }
         }
 
-        val requestUrl = buildRequestUrl(todayISO, topicHintFa, speciesFocusFa)
+        val requestUrl = buildRequestUrl(todayISO)
         val response = executeWithSingleRetry(requestUrl)
 
         if (response == null) {
@@ -200,7 +181,7 @@ class ParrotMagazineService(
         return handleResponse(
             response = response,
             todayISO = todayISO,
-            cacheKey = key,
+            cacheKey = defaultCacheKey,
             cached = cached
         )
     }

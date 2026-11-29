@@ -4,17 +4,24 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.MAGAZINE_BASE_URL
+import com.example.ai.MagazineArticle
 import com.example.ai.MagazineHttpResponse
 import com.example.ai.MagazineHttpTransport
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
 import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
-import kotlinx.coroutines.TimeoutCancellationException
+import com.example.ui.screens.MAGAZINE_CATEGORY_ALL
+import com.example.ui.screens.countMagazineCategoryArticles
+import com.example.ui.screens.filterMagazineArticles
+import com.example.ui.screens.normalizeMagazineCategory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,16 +76,12 @@ class MagazineFeatureTest {
     }
 
     @Test
-    fun buildRequestUrlEncodesOptionalParamsAndNeverContainsRefresh() {
+    fun buildRequestUrlSendsOnlyDateAndNeverContainsTopicSpeciesOrRefresh() {
         val service = ParrotMagazineService(repository = repository)
-        val url = service.buildRequestUrl(
-            dateISO = "2026-11-29",
-            topicHintFa = "تغذیه علمی",
-            speciesFocusFa = "عروس هلندی"
-        )
-        assertTrue(url.startsWith("$MAGAZINE_BASE_URL/daily?date=2026-11-29"))
-        assertTrue(url.contains("&topic="))
-        assertTrue(url.contains("&species="))
+        val url = service.buildRequestUrl(dateISO = "2026-11-29")
+        assertEquals("$MAGAZINE_BASE_URL/daily?date=2026-11-29", url)
+        assertFalse("URL must never contain topic parameter", url.contains("topic="))
+        assertFalse("URL must never contain species parameter", url.contains("species="))
         assertFalse("URL must never contain refresh parameter", url.contains("refresh"))
     }
 
@@ -98,14 +101,10 @@ class MagazineFeatureTest {
             todayIsoProvider = { "2026-11-29" }
         )
 
-        val state = service.fetchDailyMagazine(
-            speciesFocusFa = "عروس هلندی",
-            topicHintFa = "تغذیه علمی",
-            forceRefresh = true
-        )
+        val state = service.fetchDailyMagazine(forceRefresh = true)
 
         assertEquals(1, capturedUrls.size)
-        assertFalse(capturedUrls.first().contains("refresh"))
+        assertEquals("$MAGAZINE_BASE_URL/daily?date=2026-11-29", capturedUrls.first())
         assertTrue(state is MagazineUiState.Success)
         val success = state as MagazineUiState.Success
         assertEquals("2026-11-29", success.dateISO)
@@ -115,7 +114,7 @@ class MagazineFeatureTest {
         assertEquals("World Parrot Trust", success.articles.first().sourceName)
 
         // کش Room باید ذخیره شده باشد
-        val cached = service.getCachedEdition("تغذیه علمی")
+        val cached = service.getCachedEdition()
         assertNotNull(cached)
         assertEquals("2026-11-29", cached?.first)
         assertEquals(1, cached?.second?.size)
@@ -135,7 +134,7 @@ class MagazineFeatureTest {
             todayIsoProvider = { "2026-11-29" }
         )
 
-        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val state = service.fetchDailyMagazine(forceRefresh = true)
         assertTrue(state is MagazineUiState.Success)
         val success = state as MagazineUiState.Success
         assertTrue(success.isStale)
@@ -161,20 +160,20 @@ class MagazineFeatureTest {
             delayFn = { }
         )
 
-        val first = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val first = service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(1, calls)
         assertTrue(first is MagazineUiState.Empty)
         assertEquals("مجله در حال آماده‌سازی است", (first as MagazineUiState.Empty).message)
 
         // قبل از پایان Retry-After نباید درخواست شبکه ارسال شود
         currentNow += 30_000L
-        val second = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val second = service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(1, calls)
         assertTrue(second is MagazineUiState.Empty)
 
         // بعد از پایان Retry-After دوباره درخواست ارسال می‌شود
         currentNow += 100_000L
-        service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(2, calls)
     }
 
@@ -197,7 +196,7 @@ class MagazineFeatureTest {
             delayFn = { }
         )
 
-        val first = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val first = service.fetchDailyMagazine(forceRefresh = true)
         assertTrue(first is MagazineUiState.Error)
         assertEquals(
             "تعداد درخواست شما زیاد بوده است؛ لطفاً یک دقیقه صبر کنید.",
@@ -207,19 +206,18 @@ class MagazineFeatureTest {
 
         // قبل از اتمام 60 ثانیه، فراخوانی شبکه متوقف می‌ماند
         currentNow += 20_000L
-        val second = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val second = service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(1, calls)
         assertTrue(second is MagazineUiState.Error)
 
         // پس از 60 ثانیه اجازه تلاش مجدد داده می‌شود
         currentNow += 45_000L
-        service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(2, calls)
     }
 
     @Test
     fun networkTimeoutRetriesOnceAfter2sAndFallsBackToRoomCache() = runTest {
-        // ابتدا یک شماره معتبر را در Room ذخیره می‌کنیم
         repository.saveMagazineCache(
             cacheKey = "default",
             dateISO = "2026-11-28",
@@ -233,14 +231,13 @@ class MagazineFeatureTest {
             repository = repository,
             transport = MagazineHttpTransport { _, _ ->
                 calls++
-                // شبیه‌سازی خطای شبکه در هر دو تلاش
                 throw IOException("Network unreachable")
             },
             todayIsoProvider = { "2026-11-29" },
             delayFn = { ms -> delays.add(ms) }
         )
 
-        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val state = service.fetchDailyMagazine(forceRefresh = true)
         assertEquals("Should attempt once and retry once", 2, calls)
         assertEquals(listOf(2_000L), delays)
         assertTrue(state is MagazineUiState.Success)
@@ -260,7 +257,6 @@ class MagazineFeatureTest {
             transport = MagazineHttpTransport { _, timeoutMs ->
                 calls++
                 assertEquals(20_000L, timeoutMs)
-                // شبیه‌سازی زمان‌بری بیشتر از ۲۰ ثانیه
                 delay(timeoutMs + 5_000L)
                 MagazineHttpResponse(200, sampleValidJson)
             },
@@ -268,7 +264,7 @@ class MagazineFeatureTest {
             delayFn = { ms -> delays.add(ms) }
         )
 
-        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val state = service.fetchDailyMagazine(forceRefresh = true)
         assertEquals(2, calls)
         assertEquals(listOf(2_000L), delays)
         assertTrue(state is MagazineUiState.Error)
@@ -286,7 +282,7 @@ class MagazineFeatureTest {
             },
             todayIsoProvider = { "2026-11-29" }
         )
-        val malformedState = malformedService.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val malformedState = malformedService.fetchDailyMagazine(forceRefresh = true)
         assertTrue(malformedState is MagazineUiState.Empty)
         assertEquals("مجله در حال آماده‌سازی است", (malformedState as MagazineUiState.Empty).message)
 
@@ -297,8 +293,63 @@ class MagazineFeatureTest {
             },
             todayIsoProvider = { "2026-11-29" }
         )
-        val emptyState = emptyArticlesService.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        val emptyState = emptyArticlesService.fetchDailyMagazine(forceRefresh = true)
         assertTrue(emptyState is MagazineUiState.Empty)
         assertEquals("مجله در حال آماده‌سازی است", (emptyState as MagazineUiState.Empty).message)
+    }
+
+    @Test
+    fun localCategoryFilterHandlesAllZwnjArabicVariantsSpacesAndEmptyCategory() {
+        val sampleArticles = listOf(
+            articleWithCategory("1", "  تغذيه   علمي "),
+            articleWithCategory("2", "غنیسازی محیط"),
+            articleWithCategory("3", "غني\u200Cسازي محيط"),
+            articleWithCategory("4", "رفتارشناسي و كاهش استرس".replace(" و كاهش استرس", "")),
+            articleWithCategory("5", "پزشكي و كشف بيماري")
+        )
+
+        // گزینه «همه» تمام مقالات را بدون فیلتر برمی‌گرداند
+        val all = filterMagazineArticles(sampleArticles, MAGAZINE_CATEGORY_ALL)
+        assertEquals(5, all.size)
+        assertEquals(5, countMagazineCategoryArticles(sampleArticles, MAGAZINE_CATEGORY_ALL))
+
+        // یکسان‌سازی ي/ی و فاصله‌های اضافه
+        val nutrition = filterMagazineArticles(sampleArticles, "تغذیه علمی")
+        assertEquals(listOf("1"), nutrition.map { it.id })
+
+        // یکسان‌سازی نیم‌فاصله (ZWNJ) و ي عربی
+        val enrichment = filterMagazineArticles(sampleArticles, "غنی\u200Cسازی محیط")
+        assertEquals(listOf("2", "3"), enrichment.map { it.id })
+        assertEquals(2, countMagazineCategoryArticles(sampleArticles, "غنی\u200Cسازی محیط"))
+
+        // نرمال‌سازی ك عربی به ک فارسی
+        assertEquals(
+            "پزشکی و کشف بیماری",
+            normalizeMagazineCategory("  پزشكي   و   كشف  بيماري ")
+        )
+        val behavior = filterMagazineArticles(sampleArticles, "رفتارشناسی")
+        assertEquals(listOf("4"), behavior.map { it.id })
+
+        // دسته‌ای که مقاله‌ای ندارد لیست خالی برمی‌گرداند
+        val emptyCategory = filterMagazineArticles(sampleArticles, "سلامت و پیشگیری")
+        assertTrue(emptyCategory.isEmpty())
+        assertEquals(0, countMagazineCategoryArticles(sampleArticles, "سلامت و پیشگیری"))
+    }
+
+    private fun articleWithCategory(id: String, categoryFa: String): MagazineArticle {
+        return MagazineArticle(
+            id = id,
+            titleFa = "عنوان $id",
+            categoryFa = categoryFa,
+            sourceName = "World Parrot Trust",
+            sourceDomain = "parrots.org",
+            sourceUrl = "https://www.parrots.org/care",
+            originalTitle = "Sample $id",
+            readMinutes = 4,
+            summaryFa = "خلاصه مقاله $id",
+            bodyParagraphs = listOf("پاراگراف اول"),
+            keyTakeawayFa = "نکته کلیدی",
+            publishedDateISO = "2026-11-29"
+        )
     }
 }

@@ -146,7 +146,18 @@ fun ParrotYarAppNavigation(
                         }
                     },
                     actions = {
-                        if (state.birds.isNotEmpty() || showBottomBar) {
+                        if (currentRoute == Routes.MAGAZINE) {
+                            IconButton(
+                                onClick = { viewModel.loadDailyMagazine(forceRefresh = true) },
+                                enabled = magazineState !is com.example.ai.MagazineUiState.Loading,
+                                modifier = Modifier.testTag("magazine_refresh_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "به‌روزرسانی مجله"
+                                )
+                            }
+                        } else if (state.birds.isNotEmpty() || showBottomBar) {
                             BirdSwitcherChip(
                                 birds = state.birds,
                                 selectedBird = state.selectedBird,
@@ -375,14 +386,10 @@ fun ParrotYarAppNavigation(
             }
 
             composable(Routes.MAGAZINE) {
-                val activeSpeciesName = state.selectedBird?.let { b ->
-                    SpeciesData.findById(b.speciesId)?.nameFa
-                }
                 MagazineScreen(
                     magazineState = magazineState,
-                    activeSpeciesName = activeSpeciesName,
-                    onRefresh = { topicHint, forceRefresh ->
-                        viewModel.loadDailyMagazine(topicHintFa = topicHint, forceRefresh = forceRefresh)
+                    onRefresh = { forceRefresh ->
+                        viewModel.loadDailyMagazine(forceRefresh = forceRefresh)
                     }
                 )
             }
@@ -600,6 +607,6 @@ private fun screenTitleFor(route: String?): String = when {
     route == Routes.SETTINGS -> "تنظیمات"
     route == Routes.BATTERY_GUIDE -> "راهنمای تنظیمات باتری"
     route == Routes.SCIENTIFIC_SOURCES -> "منابع علمی"
-    route == Routes.MAGAZINE -> "مجله روزانه طوطی‌سانان"
+    route == Routes.MAGAZINE -> "مجله طوطی‌یار"
     else -> "طوطی‌یار"
 }

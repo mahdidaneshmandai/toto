@@ -155,12 +155,14 @@ fun resolveStoreRsaKeyForReleaseCheck(): String {
 }
 
 gradle.taskGraph.whenReady {
+  val ciAppId = (project.findProperty("APP_ID") as String?)?.trim()
+  val isCiRelease = project.hasProperty("APP_ID") && !ciAppId.isNullOrBlank()
   val hasReleaseTask = allTasks.any { task ->
     task.project == project &&
       task.name.contains("Release", ignoreCase = false) &&
       !task.name.contains("UnitTest", ignoreCase = false)
   }
-  if (hasReleaseTask) {
+  if (isCiRelease && hasReleaseTask) {
     val rsaKey = resolveStoreRsaKeyForReleaseCheck()
     if (rsaKey.isBlank() || rsaKey == "TEMP" || rsaKey == "UNSET" || rsaKey.startsWith("YOUR_")) {
       throw GradleException(

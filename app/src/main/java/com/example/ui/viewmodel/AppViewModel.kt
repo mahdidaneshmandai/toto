@@ -111,17 +111,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
 
-    fun loadDailyMagazine(topicHintFa: String? = null, forceRefresh: Boolean = false) {
+    fun loadDailyMagazine(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _magazineState.value = MagazineUiState.Loading
-            val speciesName = uiState.value.selectedBird?.let { b ->
-                SpeciesData.findById(b.speciesId)?.nameFa
-            }
-            _magazineState.value = magazineService.fetchDailyMagazine(
-                speciesFocusFa = speciesName,
-                topicHintFa = topicHintFa,
-                forceRefresh = forceRefresh
-            )
+            _magazineState.value = magazineService.fetchDailyMagazine(forceRefresh = forceRefresh)
         }
     }
 
