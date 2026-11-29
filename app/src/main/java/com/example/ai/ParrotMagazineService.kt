@@ -50,9 +50,14 @@ sealed interface MagazineUiState {
         val articles: List<MagazineArticle>,
         val dateISO: String,
         val fromCache: Boolean,
-        val fromOnlineFeed: Boolean = false
+        val fromOnlineFeed: Boolean = false,
+        val isStale: Boolean = false
     ) : MagazineUiState
-    data class Error(val message: String, val cachedArticles: List<MagazineArticle> = emptyList()) : MagazineUiState
+    data class Error(
+        val message: String,
+        val cachedArticles: List<MagazineArticle> = emptyList(),
+        val cachedDateISO: String? = null
+    ) : MagazineUiState
 }
 
 // سرویس مجله روزانه طوطی‌سانان: دریافت از سرویس آنلاین مجله با جایگزین هوشمند داخلی و کش آفلاین
@@ -132,7 +137,8 @@ class ParrotMagazineService(private val context: Context) {
                 articles = cached.second,
                 dateISO = todayISO,
                 fromCache = true,
-                fromOnlineFeed = feedBaseUrl.isNotBlank()
+                fromOnlineFeed = feedBaseUrl.isNotBlank(),
+                isStale = false
             )
         }
 
@@ -144,7 +150,8 @@ class ParrotMagazineService(private val context: Context) {
                 speciesFocusFa = speciesFocusFa,
                 topicHintFa = topicHintFa,
                 forceRefresh = forceRefresh,
-                fallbackCached = cached?.second ?: emptyList()
+                fallbackCached = cached?.second ?: emptyList(),
+                fallbackCachedDate = cached?.first
             )
             if (remoteState is MagazineUiState.Success) {
                 return remoteState
@@ -154,7 +161,8 @@ class ParrotMagazineService(private val context: Context) {
                 todayISO = todayISO,
                 speciesFocusFa = speciesFocusFa,
                 topicHintFa = topicHintFa,
-                fallbackCached = cached?.second ?: emptyList()
+                fallbackCached = cached?.second ?: emptyList(),
+                fallbackCachedDate = cached?.first
             )
             return if (aiFallback is MagazineUiState.Success) aiFallback else remoteState
         }
@@ -163,7 +171,8 @@ class ParrotMagazineService(private val context: Context) {
             todayISO = todayISO,
             speciesFocusFa = speciesFocusFa,
             topicHintFa = topicHintFa,
-            fallbackCached = cached?.second ?: emptyList()
+            fallbackCached = cached?.second ?: emptyList(),
+            fallbackCachedDate = cached?.first
         )
     }
 
@@ -180,10 +189,11 @@ class ParrotMagazineService(private val context: Context) {
         speciesFocusFa: String?,
         topicHintFa: String?,
         forceRefresh: Boolean,
-        fallbackCached: List<MagazineArticle>
+        fallbackCached: List<MagazineArticle>,
+        fallbackCachedDate: String? = null
     ): MagazineUiState {
         return try {
-            val jsonText = withTimeout(50_000L) {
+            val (jsonText, isStale) = withTimeout(50_000L) {
                 withContext(Dispatchers.IO) {
                     val endpoint = if (baseUrl.endsWith("/daily")) baseUrl else "$baseUrl/daily"
                     val queryParams = buildList {
@@ -210,6 +220,8 @@ class ParrotMagazineService(private val context: Context) {
                     }
                     try {
                         val code = conn.responseCode
+                        val xCache = conn.getHeaderField("X-Cache")?.trim()
+                        val staleFlag = xCache.equals("STALE", ignoreCase = true)
                         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                         val body = stream?.let {
                             BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
@@ -223,7 +235,7 @@ class ParrotMagazineService(private val context: Context) {
                                 errMsg ?: "دریافت شماره جدید مجله با خطای کد $code روبه‌رو شد."
                             )
                         }
-                        body
+                        body to staleFlag
                     } finally {
                         conn.disconnect()
                     }
@@ -236,23 +248,26 @@ class ParrotMagazineService(private val context: Context) {
             if (articles.isEmpty()) {
                 return MagazineUiState.Error(
                     "محتوای شماره امروز مجله هنوز آماده نشده است. لطفاً چند دقیقه دیگر دوباره تلاش کنید.",
-                    fallbackCached
+                    fallbackCached,
+                    fallbackCachedDate
                 )
             }
 
-            saveToCache(todayISO, topicHintFa, jsonText)
+            saveToCache(editionDate, topicHintFa, jsonText)
 
             MagazineUiState.Success(
                 articles = articles,
                 dateISO = editionDate,
                 fromCache = false,
-                fromOnlineFeed = true
+                fromOnlineFeed = true,
+                isStale = isStale
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Online magazine feed timed out", e)
             MagazineUiState.Error(
                 "زمان دریافت مجله به پایان رسید. اتصال اینترنت خود را بررسی و دوباره تلاش کنید.",
-                fallbackCached
+                fallbackCached,
+                fallbackCachedDate
             )
         } catch (e: CancellationException) {
             throw e
@@ -260,7 +275,8 @@ class ParrotMagazineService(private val context: Context) {
             Log.e(TAG, "Failed to fetch daily magazine feed", e)
             MagazineUiState.Error(
                 e.localizedMessage ?: "خطا در برقراری ارتباط با سرویس مجله روزانه.",
-                fallbackCached
+                fallbackCached,
+                fallbackCachedDate
             )
         }
     }
@@ -269,7 +285,8 @@ class ParrotMagazineService(private val context: Context) {
         todayISO: String,
         speciesFocusFa: String?,
         topicHintFa: String?,
-        fallbackCached: List<MagazineArticle>
+        fallbackCached: List<MagazineArticle>,
+        fallbackCachedDate: String? = null
     ): MagazineUiState {
         val todayJalali = JalaliUtils.formatJalali(todayISO, "long")
         val speciesContext = if (!speciesFocusFa.isNullOrBlank()) {
@@ -304,13 +321,15 @@ class ParrotMagazineService(private val context: Context) {
             val jsonText = response.text
                 ?: return MagazineUiState.Error(
                     "پاسخی از سرویس ترجمه دریافت نشد. لطفاً دوباره تلاش کنید.",
-                    fallbackCached
+                    fallbackCached,
+                    fallbackCachedDate
                 )
             val articles = parseArticlesJson(jsonText, todayISO)
             if (articles.isEmpty()) {
                 return MagazineUiState.Error(
                     "محتوای مجله قابل پردازش نبود.",
-                    fallbackCached
+                    fallbackCached,
+                    fallbackCachedDate
                 )
             }
 
@@ -326,7 +345,8 @@ class ParrotMagazineService(private val context: Context) {
             Log.e(TAG, "Magazine generation timed out", e)
             MagazineUiState.Error(
                 "زمان دریافت و ترجمه مجله به پایان رسید. اتصال اینترنت خود را بررسی کنید.",
-                fallbackCached
+                fallbackCached,
+                fallbackCachedDate
             )
         } catch (e: CancellationException) {
             throw e
@@ -334,7 +354,8 @@ class ParrotMagazineService(private val context: Context) {
             Log.e(TAG, "Failed to fetch daily parrot magazine", e)
             MagazineUiState.Error(
                 "خطا در دریافت مجله: ${e.localizedMessage ?: "اتصال برقرار نشد."}",
-                fallbackCached
+                fallbackCached,
+                fallbackCachedDate
             )
         }
     }
@@ -347,34 +368,59 @@ class ParrotMagazineService(private val context: Context) {
             .apply()
     }
 
-    private fun parseArticlesJson(jsonString: String, dateISO: String): List<MagazineArticle> {
-        val root = JSONObject(jsonString)
-        val arr = root.optJSONArray("articles") ?: JSONArray()
-        return (0 until arr.length()).mapNotNull { idx ->
-            val o = arr.optJSONObject(idx) ?: return@mapNotNull null
-            val bodyArr = o.optJSONArray("bodyParagraphs")
-            val paragraphs = if (bodyArr != null) {
-                (0 until bodyArr.length()).mapNotNull { pIdx ->
-                    bodyArr.optString(pIdx).takeIf { it.isNotBlank() }
-                }
-            } else emptyList()
-            val title = o.optString("titleFa")
-            if (title.isBlank()) return@mapNotNull null
-            val rawSourceUrl = o.optString("sourceUrl").takeIf { InputSanitizer.isSafeHttpsUrl(it) }
-            MagazineArticle(
-                id = o.optString("id").takeIf { it.isNotBlank() } ?: "mag_${dateISO}_$idx",
-                titleFa = title,
-                categoryFa = o.optString("categoryFa", "دانش طوطی‌شناسی"),
-                sourceName = o.optString("sourceName", "World Parrot Trust"),
-                sourceDomain = o.optString("sourceDomain", "parrots.org"),
-                sourceUrl = rawSourceUrl,
-                originalTitle = o.optString("originalTitle").takeIf { it.isNotBlank() },
-                readMinutes = o.optInt("readMinutes", 4).coerceIn(2, 12),
-                summaryFa = o.optString("summaryFa"),
-                bodyParagraphs = paragraphs,
-                keyTakeawayFa = o.optString("keyTakeawayFa"),
-                publishedDateISO = dateISO
-            )
+    companion object {
+        fun parseArticlesJson(jsonString: String, dateISO: String): List<MagazineArticle> {
+            val root = JSONObject(jsonString)
+            val arr = root.optJSONArray("articles") ?: JSONArray()
+            return (0 until arr.length()).mapNotNull { idx ->
+                val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val bodyArr = o.optJSONArray("bodyParagraphs")
+                val paragraphs = if (bodyArr != null) {
+                    (0 until bodyArr.length()).mapNotNull { pIdx ->
+                        bodyArr.optString(pIdx).takeIf { it.isNotBlank() }
+                    }
+                } else emptyList()
+                val title = o.optString("titleFa")
+                if (title.isBlank()) return@mapNotNull null
+                val rawSourceUrl = o.optString("sourceUrl").takeIf { InputSanitizer.isSafeHttpsUrl(it) }
+                MagazineArticle(
+                    id = o.optString("id").takeIf { it.isNotBlank() } ?: "mag_${dateISO}_$idx",
+                    titleFa = title,
+                    categoryFa = o.optString("categoryFa", "دانش طوطی‌شناسی"),
+                    sourceName = o.optString("sourceName", "World Parrot Trust"),
+                    sourceDomain = o.optString("sourceDomain", "parrots.org"),
+                    sourceUrl = rawSourceUrl,
+                    originalTitle = o.optString("originalTitle").takeIf { it.isNotBlank() },
+                    readMinutes = o.optInt("readMinutes", 4).coerceIn(2, 12),
+                    summaryFa = o.optString("summaryFa"),
+                    bodyParagraphs = paragraphs,
+                    keyTakeawayFa = o.optString("keyTakeawayFa"),
+                    publishedDateISO = o.optString("publishedDateISO").takeIf { it.isNotBlank() } ?: dateISO
+                )
+            }
+        }
+
+        fun serializeArticlesJson(articles: List<MagazineArticle>): String {
+            val arr = JSONArray()
+            articles.forEach { a ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", a.id)
+                        put("titleFa", a.titleFa)
+                        put("categoryFa", a.categoryFa)
+                        put("sourceName", a.sourceName)
+                        put("sourceDomain", a.sourceDomain)
+                        if (!a.sourceUrl.isNullOrBlank()) put("sourceUrl", a.sourceUrl)
+                        if (!a.originalTitle.isNullOrBlank()) put("originalTitle", a.originalTitle)
+                        put("readMinutes", a.readMinutes)
+                        put("summaryFa", a.summaryFa)
+                        put("bodyParagraphs", JSONArray(a.bodyParagraphs))
+                        put("keyTakeawayFa", a.keyTakeawayFa)
+                        put("publishedDateISO", a.publishedDateISO)
+                    }
+                )
+            }
+            return JSONObject().put("articles", arr).toString()
         }
     }
 }

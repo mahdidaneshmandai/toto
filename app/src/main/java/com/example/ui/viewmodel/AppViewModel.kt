@@ -6,8 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.ParrotYarApp
+import com.example.ai.MagazineArticle
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
+import com.example.data.db.MagazineEditionArchive
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.*
@@ -63,23 +65,82 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
     val magazineState: StateFlow<MagazineUiState> = _magazineState.asStateFlow()
 
+    val bookmarkedArticles: StateFlow<List<MagazineArticle>> = repository.magazineBookmarksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val readArticleIds: StateFlow<Set<String>> = repository.readArticleIdsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val archivedEditions: StateFlow<List<MagazineEditionArchive>> = repository.magazineEditionsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selectedArchiveDateISO = MutableStateFlow<String?>(null)
+    val selectedArchiveDateISO: StateFlow<String?> = _selectedArchiveDateISO.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            magazineService.getCachedEdition()?.let { (date, articles) ->
+                if (articles.isNotEmpty()) {
+                    runCatching { repository.saveMagazineEdition(date, articles) }
+                }
+            }
+        }
+    }
+
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
 
     fun loadDailyMagazine(topicHintFa: String? = null, forceRefresh: Boolean = false) {
         viewModelScope.launch {
+            _selectedArchiveDateISO.value = null
             _magazineState.value = MagazineUiState.Loading
             val latestSettings = settingsStore.settingsFlow.first()
             val speciesName = uiState.value.selectedBird?.let { b ->
                 SpeciesData.findById(b.speciesId)?.nameFa
             }
-            _magazineState.value = magazineService.fetchDailyMagazine(
+            val result = magazineService.fetchDailyMagazine(
                 feedBaseUrl = latestSettings.magazineWorkerUrl,
                 speciesFocusFa = speciesName,
                 topicHintFa = topicHintFa,
                 forceRefresh = forceRefresh
             )
+            if (result is MagazineUiState.Success && result.articles.isNotEmpty()) {
+                runCatching { repository.saveMagazineEdition(result.dateISO, result.articles) }
+            }
+            _magazineState.value = result
         }
+    }
+
+    fun selectArchivedMagazineEdition(dateISO: String?) {
+        _selectedArchiveDateISO.value = dateISO
+    }
+
+    fun toggleMagazineBookmark(article: MagazineArticle) {
+        launchSafe {
+            val isCurrentlySaved = bookmarkedArticles.value.any { it.id == article.id }
+            repository.setMagazineBookmark(article, !isCurrentlySaved)
+            showToast(if (!isCurrentlySaved) "مقاله در ذخیره‌شده‌ها قرار گرفت." else "از ذخیره‌شده‌ها برداشته شد.")
+        }
+    }
+
+    fun markMagazineArticleRead(articleId: String) {
+        viewModelScope.launch {
+            runCatching { repository.markArticleRead(articleId) }
+        }
+    }
+
+    fun findMagazineArticleById(articleId: String): MagazineArticle? {
+        val currentArticles = when (val st = _magazineState.value) {
+            is MagazineUiState.Success -> st.articles
+            is MagazineUiState.Error -> st.cachedArticles
+            else -> emptyList()
+        }
+        currentArticles.firstOrNull { it.id == articleId }?.let { return it }
+        bookmarkedArticles.value.firstOrNull { it.id == articleId }?.let { return it }
+        archivedEditions.value.forEach { edition ->
+            edition.articles.firstOrNull { it.id == articleId }?.let { return it }
+        }
+        return null
     }
 
     fun setMagazineWorkerUrl(url: String) {

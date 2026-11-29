@@ -181,3 +181,40 @@ data class BreedingEventEntity(
     val note: String?,
     val createdAt: Long
 )
+
+// آرشیو محلی شماره‌های دریافت‌شده مجله بر اساس تاریخ میلادی
+@Entity(tableName = "magazine_editions")
+data class MagazineEditionEntity(
+    @PrimaryKey val dateISO: String,
+    val articlesJson: String,
+    val fetchedAt: Long
+)
+
+// مقاله‌های ذخیره‌شده (نشانک‌شده) مجله توسط کاربر
+@Entity(
+    tableName = "magazine_bookmarks",
+    indices = [Index(value = ["savedAt"])]
+)
+data class MagazineBookmarkEntity(
+    @PrimaryKey val id: String,
+    val titleFa: String,
+    val categoryFa: String,
+    val sourceName: String,
+    val sourceDomain: String,
+    val sourceUrl: String?,
+    val originalTitle: String?,
+    val readMinutes: Int,
+    val summaryFa: String,
+    val bodyParagraphsJson: String,
+    val keyTakeawayFa: String,
+    val publishedDateISO: String,
+    val savedAt: Long
+)
+
+// شناسه مقاله‌های مطالعه‌شده مجله برای کم‌رنگ‌نمایی آرام در فهرست
+@Entity(tableName = "magazine_read_articles")
+data class MagazineReadArticleEntity(
+    @PrimaryKey val articleId: String,
+    val readAt: Long
+)
+

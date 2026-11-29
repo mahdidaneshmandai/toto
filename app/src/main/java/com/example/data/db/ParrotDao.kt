@@ -314,4 +314,38 @@ interface ParrotDao {
         if (vocabulary.isNotEmpty()) insertVocabulary(vocabulary)
         if (breeding.isNotEmpty()) insertBreedingEvents(breeding)
     }
+
+    // آرشیو شماره‌های مجله
+    @Query("SELECT * FROM magazine_editions ORDER BY dateISO DESC")
+    fun observeMagazineEditions(): Flow<List<MagazineEditionEntity>>
+
+    @Query("SELECT * FROM magazine_editions ORDER BY dateISO DESC")
+    suspend fun getMagazineEditionsOnce(): List<MagazineEditionEntity>
+
+    @Query("SELECT * FROM magazine_editions WHERE dateISO = :dateISO LIMIT 1")
+    suspend fun getMagazineEditionByDate(dateISO: String): MagazineEditionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMagazineEdition(edition: MagazineEditionEntity)
+
+    // مقاله‌های ذخیره‌شده مجله
+    @Query("SELECT * FROM magazine_bookmarks ORDER BY savedAt DESC")
+    fun observeMagazineBookmarks(): Flow<List<MagazineBookmarkEntity>>
+
+    @Query("SELECT * FROM magazine_bookmarks ORDER BY savedAt DESC")
+    suspend fun getMagazineBookmarksOnce(): List<MagazineBookmarkEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMagazineBookmark(bookmark: MagazineBookmarkEntity)
+
+    @Query("DELETE FROM magazine_bookmarks WHERE id = :articleId")
+    suspend fun deleteMagazineBookmarkById(articleId: String)
+
+    // وضعیت مطالعه مقاله‌های مجله
+    @Query("SELECT articleId FROM magazine_read_articles")
+    fun observeReadArticleIds(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun markArticleRead(entry: MagazineReadArticleEntity)
 }
+

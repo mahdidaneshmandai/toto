@@ -1,8 +1,11 @@
 package com.example.data.db
 
+import com.example.ai.MagazineArticle
+import com.example.ai.ParrotMagazineService
 import com.example.data.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 
 // لایه مخزن (Repository) جهت تبدیل مدل‌های پایگاه داده به مدل‌های دامنه
 class ParrotRepository(private val dao: ParrotDao) {
@@ -18,6 +21,21 @@ class ParrotRepository(private val dao: ParrotDao) {
     val trainingSessionsFlow: Flow<List<TrainingSession>> = dao.observeAllTrainingSessions().map { list -> list.map { it.toDomain() } }
     val vocabularyFlow: Flow<List<VocabularyItem>> = dao.observeAllVocabulary().map { list -> list.map { it.toDomain() } }
     val breedingEventsFlow: Flow<List<BreedingEvent>> = dao.observeAllBreedingEvents().map { list -> list.map { it.toDomain() } }
+
+    val magazineEditionsFlow: Flow<List<MagazineEditionArchive>> = dao.observeMagazineEditions().map { list ->
+        list.mapNotNull { entity ->
+            val articles = runCatching {
+                ParrotMagazineService.parseArticlesJson(entity.articlesJson, entity.dateISO)
+            }.getOrDefault(emptyList())
+            if (articles.isEmpty()) null else MagazineEditionArchive(entity.dateISO, articles, entity.fetchedAt)
+        }
+    }
+
+    val magazineBookmarksFlow: Flow<List<MagazineArticle>> = dao.observeMagazineBookmarks().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val readArticleIdsFlow: Flow<Set<String>> = dao.observeReadArticleIds().map { it.toSet() }
 
     suspend fun upsertBird(bird: Bird) = dao.upsertBird(bird.toEntity())
     suspend fun deleteBirdCascade(birdId: String) = dao.deleteBirdCascade(birdId)
@@ -57,6 +75,30 @@ class ParrotRepository(private val dao: ParrotDao) {
 
     suspend fun upsertBreedingEvent(event: BreedingEvent) = dao.upsertBreedingEvent(event.toEntity())
     suspend fun deleteBreedingEvent(id: String) = dao.deleteBreedingEventById(id)
+
+    suspend fun saveMagazineEdition(dateISO: String, articles: List<MagazineArticle>) {
+        if (dateISO.isBlank() || articles.isEmpty()) return
+        dao.upsertMagazineEdition(
+            MagazineEditionEntity(
+                dateISO = dateISO,
+                articlesJson = ParrotMagazineService.serializeArticlesJson(articles),
+                fetchedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun setMagazineBookmark(article: MagazineArticle, bookmarked: Boolean) {
+        if (bookmarked) {
+            dao.upsertMagazineBookmark(article.toBookmarkEntity())
+        } else {
+            dao.deleteMagazineBookmarkById(article.id)
+        }
+    }
+
+    suspend fun markArticleRead(articleId: String) {
+        if (articleId.isBlank()) return
+        dao.markArticleRead(MagazineReadArticleEntity(articleId = articleId, readAt = System.currentTimeMillis()))
+    }
 
     suspend fun clearDemoData() = dao.clearDemoData()
 
@@ -125,6 +167,12 @@ data class DatabaseSnapshot(
     val vocabulary: List<VocabularyItem>,
     val breeding: List<BreedingEvent>,
     val vetOrders: List<VetOrder> = emptyList()
+)
+
+data class MagazineEditionArchive(
+    val dateISO: String,
+    val articles: List<MagazineArticle>,
+    val fetchedAt: Long
 )
 
 // توابع نگاشت بین Entity و Domain Model
@@ -327,3 +375,41 @@ private fun BreedingEvent.toEntity() = BreedingEventEntity(
     note = note,
     createdAt = createdAt
 )
+
+private fun MagazineBookmarkEntity.toDomain(): MagazineArticle {
+    val paragraphs = runCatching {
+        val arr = JSONArray(bodyParagraphsJson)
+        (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+    }.getOrDefault(emptyList())
+    return MagazineArticle(
+        id = id,
+        titleFa = titleFa,
+        categoryFa = categoryFa,
+        sourceName = sourceName,
+        sourceDomain = sourceDomain,
+        sourceUrl = sourceUrl,
+        originalTitle = originalTitle,
+        readMinutes = readMinutes,
+        summaryFa = summaryFa,
+        bodyParagraphs = paragraphs,
+        keyTakeawayFa = keyTakeawayFa,
+        publishedDateISO = publishedDateISO
+    )
+}
+
+private fun MagazineArticle.toBookmarkEntity() = MagazineBookmarkEntity(
+    id = id,
+    titleFa = titleFa,
+    categoryFa = categoryFa,
+    sourceName = sourceName,
+    sourceDomain = sourceDomain,
+    sourceUrl = sourceUrl,
+    originalTitle = originalTitle,
+    readMinutes = readMinutes,
+    summaryFa = summaryFa,
+    bodyParagraphsJson = JSONArray(bodyParagraphs).toString(),
+    keyTakeawayFa = keyTakeawayFa,
+    publishedDateISO = publishedDateISO,
+    savedAt = System.currentTimeMillis()
+)
+

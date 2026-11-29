@@ -59,6 +59,7 @@ object Routes {
     const val PREMIUM = "premium"
     const val SETTINGS = "settings"
     const val MAGAZINE = "magazine"
+    const val MAGAZINE_DETAIL = "magazine/article/{articleId}"
 
     fun birdDetail(birdId: String, tab: Int = 0) = "birds/detail/$birdId?tab=$tab"
     fun birdEdit(birdId: String) = "birds/edit/$birdId"
@@ -70,6 +71,7 @@ object Routes {
     fun training(birdId: String) = "training/$birdId"
     fun breeding(birdId: String) = "breeding/$birdId"
     fun reports(birdId: String? = null) = if (birdId != null) "reports?birdId=$birdId" else "reports"
+    fun magazineDetail(articleId: String) = "magazine/article/${android.net.Uri.encode(articleId)}"
 }
 
 private data class BottomTabItem(
@@ -106,6 +108,11 @@ fun ParrotYarAppNavigation(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val magazineState by viewModel.magazineState.collectAsStateWithLifecycle()
+    val bookmarkedArticles by viewModel.bookmarkedArticles.collectAsStateWithLifecycle()
+    val readArticleIds by viewModel.readArticleIds.collectAsStateWithLifecycle()
+    val archivedEditions by viewModel.archivedEditions.collectAsStateWithLifecycle()
+    val selectedArchiveDateISO by viewModel.selectedArchiveDateISO.collectAsStateWithLifecycle()
+    var archiveSheetRequestTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         viewModel.toastMessages.collect { msg ->
@@ -120,6 +127,7 @@ fun ParrotYarAppNavigation(
 
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
     val showTopBar = currentRoute != Routes.ONBOARDING
+    val isMagazineRoute = currentRoute == Routes.MAGAZINE || currentRoute == Routes.MAGAZINE_DETAIL
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -135,7 +143,10 @@ fun ParrotYarAppNavigation(
                     },
                     navigationIcon = {
                         if (!showBottomBar) {
-                            IconButton(onClick = { navController.popBackStack() }) {
+                            IconButton(
+                                onClick = { navController.popBackStack() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "بازگشت"
@@ -144,20 +155,69 @@ fun ParrotYarAppNavigation(
                         }
                     },
                     actions = {
-                        if (state.birds.isNotEmpty() || showBottomBar) {
-                            BirdSwitcherChip(
-                                birds = state.birds,
-                                selectedBird = state.selectedBird,
-                                onSelectBird = { viewModel.selectBird(it) },
-                                onAddBird = {
-                                    if (state.birds.size >= state.limits.maxBirds) {
-                                        navController.navigate(Routes.PREMIUM)
-                                    } else {
-                                        navController.navigate(Routes.BIRD_NEW)
+                        when (currentRoute) {
+                            Routes.MAGAZINE -> {
+                                IconButton(
+                                    onClick = { archiveSheetRequestTick++ },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("magazine_archive_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = "شماره‌های قبلی"
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.loadDailyMagazine(topicHintFa = null, forceRefresh = true) },
+                                    enabled = magazineState !is com.example.ai.MagazineUiState.Loading,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("magazine_refresh_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "به‌روزرسانی مجله"
+                                    )
+                                }
+                            }
+                            Routes.MAGAZINE_DETAIL -> {
+                                val rawId = navBackStackEntry?.arguments?.getString("articleId").orEmpty()
+                                val decodedId = android.net.Uri.decode(rawId)
+                                val detailArticle = remember(decodedId, magazineState, bookmarkedArticles, archivedEditions) {
+                                    viewModel.findMagazineArticleById(decodedId)
+                                }
+                                val isSaved = detailArticle != null && bookmarkedArticles.any { it.id == detailArticle.id }
+                                if (detailArticle != null) {
+                                    IconButton(
+                                        onClick = { viewModel.toggleMagazineBookmark(detailArticle) },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            contentDescription = if (isSaved) "حذف از ذخیره‌شده‌ها" else "ذخیره مقاله",
+                                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                },
-                                modifier = Modifier.padding(end = 8.dp)
-                            )
+                                }
+                            }
+                            else -> {
+                                if (!isMagazineRoute && (state.birds.isNotEmpty() || showBottomBar)) {
+                                    BirdSwitcherChip(
+                                        birds = state.birds,
+                                        selectedBird = state.selectedBird,
+                                        onSelectBird = { viewModel.selectBird(it) },
+                                        onAddBird = {
+                                            if (state.birds.size >= state.limits.maxBirds) {
+                                                navController.navigate(Routes.PREMIUM)
+                                            } else {
+                                                navController.navigate(Routes.BIRD_NEW)
+                                            }
+                                        },
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 )
@@ -366,15 +426,44 @@ fun ParrotYarAppNavigation(
             }
 
             composable(Routes.MAGAZINE) {
-                val activeSpeciesName = state.selectedBird?.let { b ->
-                    SpeciesData.findById(b.speciesId)?.nameFa
-                }
                 MagazineScreen(
                     magazineState = magazineState,
-                    activeSpeciesName = activeSpeciesName,
-                    onRefresh = { topicHint, forceRefresh ->
-                        viewModel.loadDailyMagazine(topicHintFa = topicHint, forceRefresh = forceRefresh)
+                    bookmarkedArticles = bookmarkedArticles,
+                    readArticleIds = readArticleIds,
+                    archivedEditions = archivedEditions,
+                    selectedArchiveDateISO = selectedArchiveDateISO,
+                    archiveSheetRequestTick = archiveSheetRequestTick,
+                    onRefreshToday = {
+                        viewModel.loadDailyMagazine(topicHintFa = null, forceRefresh = true)
+                    },
+                    onOpenArticle = { article ->
+                        viewModel.markMagazineArticleRead(article.id)
+                        navController.navigate(Routes.magazineDetail(article.id))
+                    },
+                    onToggleBookmark = { article ->
+                        viewModel.toggleMagazineBookmark(article)
+                    },
+                    onSelectArchiveEdition = { dateISO ->
+                        viewModel.selectArchivedMagazineEdition(dateISO)
                     }
+                )
+            }
+
+            composable(
+                route = Routes.MAGAZINE_DETAIL,
+                arguments = listOf(navArgument("articleId") { type = NavType.StringType })
+            ) { entry ->
+                val rawId = entry.arguments?.getString("articleId").orEmpty()
+                val decodedId = android.net.Uri.decode(rawId)
+                val article = remember(decodedId, magazineState, bookmarkedArticles, archivedEditions) {
+                    viewModel.findMagazineArticleById(decodedId)
+                }
+                val isBookmarked = article != null && bookmarkedArticles.any { it.id == article.id }
+                MagazineArticleDetailScreen(
+                    article = article,
+                    isBookmarked = isBookmarked,
+                    onToggleBookmark = { viewModel.toggleMagazineBookmark(it) },
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -579,6 +668,7 @@ private fun screenTitleFor(route: String?): String = when {
     route == Routes.MORE -> "بیشتر"
     route == Routes.PREMIUM -> "طوطی‌یار ویژه"
     route == Routes.SETTINGS -> "تنظیمات"
-    route == Routes.MAGAZINE -> "مجله روزانه طوطی‌سانان"
+    route == Routes.MAGAZINE -> "مجله طوطی‌یار"
+    route?.startsWith("magazine/article") == true -> "مجله طوطی‌یار"
     else -> "طوطی‌یار"
 }

@@ -20,9 +20,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MedicationEntity::class,
         TrainingSessionEntity::class,
         VocabularyItemEntity::class,
-        BreedingEventEntity::class
+        BreedingEventEntity::class,
+        MagazineEditionEntity::class,
+        MagazineBookmarkEntity::class,
+        MagazineReadArticleEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class ParrotDatabase : RoomDatabase() {
@@ -56,6 +59,42 @@ abstract class ParrotDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `magazine_editions` (" +
+                        "`dateISO` TEXT NOT NULL, " +
+                        "`articlesJson` TEXT NOT NULL, " +
+                        "`fetchedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`dateISO`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `magazine_bookmarks` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`titleFa` TEXT NOT NULL, " +
+                        "`categoryFa` TEXT NOT NULL, " +
+                        "`sourceName` TEXT NOT NULL, " +
+                        "`sourceDomain` TEXT NOT NULL, " +
+                        "`sourceUrl` TEXT, " +
+                        "`originalTitle` TEXT, " +
+                        "`readMinutes` INTEGER NOT NULL, " +
+                        "`summaryFa` TEXT NOT NULL, " +
+                        "`bodyParagraphsJson` TEXT NOT NULL, " +
+                        "`keyTakeawayFa` TEXT NOT NULL, " +
+                        "`publishedDateISO` TEXT NOT NULL, " +
+                        "`savedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_magazine_bookmarks_savedAt` ON `magazine_bookmarks` (`savedAt`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `magazine_read_articles` (" +
+                        "`articleId` TEXT NOT NULL, " +
+                        "`readAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`articleId`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): ParrotDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -63,7 +102,7 @@ abstract class ParrotDatabase : RoomDatabase() {
                     ParrotDatabase::class.java,
                     "parrotyar.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }
