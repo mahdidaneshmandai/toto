@@ -1,3 +1,115 @@
 <resources>
     <string name="app_name">طوطی‌یار</string>
+
+    <!-- خانه: خوش‌آمدگویی و اطلاعات پرنده -->
+    <string name="home_greeting_morning">صبح بخیر!</string>
+    <string name="home_greeting_noon">ظهر بخیر!</string>
+    <string name="home_greeting_evening">عصر بخیر!</string>
+    <string name="home_greeting_night">شب بخیر!</string>
+    <string name="home_greeting_subtitle_bird">بیایید امروز هوای «%1$s» را داشته باشیم</string>
+    <string name="home_greeting_subtitle_default">دستیار روزانه مراقبت و سلامت طوطی‌سانان</string>
+    <string name="home_today_date">امروز %1$s</string>
+    <string name="home_bird_species_age">%1$s · سن: %2$s</string>
+    <string name="home_species_unknown">نامشخص</string>
+    <string name="home_streak_days">%1$s روز پیاپی</string>
+    <string name="home_profile_action_desc">مشاهده پروفایل</string>
+
+    <!-- خانه: وضعیت نبود پرنده -->
+    <string name="home_no_bird_title">هنوز پرنده‌ای ثبت نکرده‌اید</string>
+    <string name="home_no_bird_message">اولین طوطی خود را اضافه کنید یا با داده‌های نمونه برنامه را امتحان کنید.</string>
+    <string name="home_no_bird_action">افزودن اولین پرنده</string>
+    <string name="home_load_demo_data">بارگذاری داده‌ی نمونه (کیوی و سبزی)</string>
+
+    <!-- خانه: یادآورهای امروز -->
+    <string name="home_today_reminders_title">یادآورهای امروز</string>
+    <string name="home_today_reminders_progress">%1$s از %2$s مورد انجام شده</string>
+    <string name="home_see_all">مشاهده همه</string>
+    <string name="home_reminders_empty_title">امروز یادآوری ندارید</string>
+    <string name="home_reminders_empty_message">می‌توانید زمان تغذیه، تعویض آب یا مصرف دارو را زمان‌بندی کنید.</string>
+    <string name="home_reminders_empty_action">مدیریت یادآورها</string>
+    <string name="home_reminder_meta_with_bird">ساعت %1$s · %2$s · %3$s</string>
+    <string name="home_reminder_meta_no_bird">ساعت %1$s · %2$s</string>
+    <string name="home_reminder_done_cd">انجام شده</string>
+    <string name="home_reminder_mark_done_cd">علامت زدن انجام شد</string>
+    <string name="home_action_done">انجام شد</string>
+    <string name="home_action_snooze_10">۱۰ دقیقه بعد</string>
+    <string name="home_action_snooze_60">۱ ساعت بعد</string>
+
+    <!-- خانه: کاشی‌های خلاصه وضعیت -->
+    <string name="home_summary_section_title">خلاصه وضعیت %1$s</string>
+    <string name="home_stat_weight_label">وزن</string>
+    <string name="home_stat_weight_unit">گرم</string>
+    <string name="home_stat_health_label">سلامت</string>
+    <string name="home_stat_health_warning_unit">هشدار</string>
+    <string name="home_stat_health_care_unit">مراقبت امروز</string>
+    <string name="home_stat_training_label">آموزش</string>
+    <string name="home_stat_training_unit">جلسه</string>
+    <string name="home_stat_empty_value">—</string>
+
+    <!-- خانه: پیش‌نمایش مجله -->
+    <string name="home_magazine_section_title">مجله روزانه طوطی‌سانان</string>
+    <string name="home_magazine_open">ورود به مجله</string>
+    <string name="home_magazine_default_title">مجله علمی آنلاین طوطی‌یار</string>
+    <string name="home_magazine_default_subtitle">خلاصه فارسی مقالات معتبر از World Parrot Trust، LafeberVet و AAV</string>
+    <string name="home_magazine_ready_title">شماره امروز آماده مطالعه است</string>
+    <string name="home_magazine_source_default">منابع علمی</string>
+    <string name="home_magazine_article_meta">%1$s · %2$s · %3$s دقیقه مطالعه</string>
+    <string name="home_magazine_loading_title">در حال دریافت شماره امروز مجله…</string>
+
+    <!-- خانه: دکمه بیشتر و برگه اقدامات تکمیلی -->
+    <string name="home_more_button">بیشتر: ثبت سریع، دامپزشک و ایمنی</string>
+    <string name="home_more_sheet_title">امکانات و پرونده %1$s</string>
+    <string name="home_more_sheet_title_default">امکانات و راهنماهای ایمنی</string>
+    <string name="home_vet_alert_both">توجه فوری دامپزشکی برای %1$s</string>
+    <string name="home_vet_alert_weight">%1$s: %2$s</string>
+    <string name="home_vet_alert_signs">نشانه هشدار امروز در %1$s</string>
+    <string name="home_vet_alert_drop_part">کاهش %1$s٪ نسبت به میانگین ۷ روز گذشته ثبت شده است. </string>
+    <string name="home_vet_alert_signs_part">علامت مشاهده‌شده: %1$s. </string>
+    <string name="home_list_separator">، </string>
+    <string name="home_vet_alert_footer">طوطی‌سانان ذاتاً علائم بیماری را پنهان می‌کنند؛ در صورت ادامه این نشانه‌ها، مراجعه زودهنگام به دامپزشک متخصص پرندگان حیاتی است.</string>
+    <string name="home_quick_care_title">ثبت سریع مراقبت (%1$s)</string>
+    <string name="home_all_items">همه موارد</string>
+    <string name="home_feed_done">تغذیه ثبت شد</string>
+    <string name="home_feed_log">ثبت تغذیه</string>
+    <string name="home_weight_today">وزن امروز: %1$s گرم</string>
+    <string name="home_weight_log">ثبت وزن</string>
+    <string name="home_care_done_label">ثبت شد</string>
+    <string name="home_care_pending_label">ثبت نشده</string>
+    <string name="home_vet_section_title">همراه دامپزشک و توصیه‌های پزشک</string>
+    <string name="home_vet_orders_action">چک‌لیست دستورات</string>
+    <string name="home_vet_pending_orders">%1$s توصیه پزشک در انتظار انجام</string>
+    <string name="home_vet_medical_file">پرونده پزشکی %1$s</string>
+    <string name="home_vet_next_visit">ویزیت بعدی: %1$s</string>
+    <string name="home_vet_annual_checkup_note">چکاپ سالانه دامپزشک متخصص پرندگان حتی برای طوطی‌های ظاهراً سالم، بهترین راه پیشگیری از بیماری‌های پنهان است.</string>
+    <string name="home_vet_record_visit">ثبت ویزیت</string>
+    <string name="home_vet_pdf_report">گزارش PDF</string>
+    <string name="home_safety_section_title">دسترسی سریع ایمنی و اورژانس</string>
+    <string name="home_shortcut_foods_title">این غذا مجاز است؟</string>
+    <string name="home_shortcut_foods_subtitle">جست‌وجوی ۸۵+ خوراکی سمی و مجاز</string>
+    <string name="home_shortcut_first_aid_title">اورژانس و کمک اولیه</string>
+    <string name="home_shortcut_first_aid_subtitle">اقدامات فوری و بررسی علائم بیماری</string>
+    <string name="home_shortcut_illness_title">ارزیابی علائم بیماری</string>
+    <string name="home_shortcut_illness_subtitle">چک‌لیست تشخیص فوریت مراجعه به دامپزشک</string>
+    <string name="home_close">بستن</string>
+
+    <!-- خانه: دیالوگ‌ها -->
+    <string name="home_weight_dialog_title">ثبت سریع وزن (%1$s)</string>
+    <string name="home_weight_grams_label">وزن (گرم، ۱ تا ۳۰۰۰) *</string>
+    <string name="home_weight_date_label">تاریخ وزن‌کشی</string>
+    <string name="home_weight_note_label">یادداشت (اختیاری)</string>
+    <string name="home_weight_save">ذخیره وزن</string>
+    <string name="home_cancel">انصراف</string>
+    <string name="home_weight_duplicate_title">وزن تکراری برای امروز</string>
+    <string name="home_weight_duplicate_message">برای تاریخ %1$s قبلاً وزن %2$s گرم ثبت شده است. جایگزین شود یا به عنوان رکورد جدید اضافه شود؟</string>
+    <string name="home_weight_duplicate_replace">جایگزین شود</string>
+    <string name="home_weight_duplicate_add_new">افزودن جدید</string>
+    <string name="home_occurrence_dialog_title">مدیریت یادآور</string>
+
+    <!-- خانه: داده‌های نمونه پیش‌نمایش -->
+    <string name="home_preview_bird_name">کیوی</string>
+    <string name="home_preview_reminder_1">تغذیه صبحگاهی و آب تازه</string>
+    <string name="home_preview_reminder_2">نظافت کف قفس</string>
+    <string name="home_preview_article_title">تغذیه متعادل طوطی‌ها با پلت، سبزیجات و میوه تازه</string>
+    <string name="home_preview_article_category">تغذیه</string>
+    <string name="home_preview_article_source">LafeberVet</string>
 </resources>
