@@ -1,0 +1,83 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/fonts/vazirmatn.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #F7FAF9;
+  --surface: #FFFFFF;
+  --surface-variant: #EBF3F1;
+  --primary: #0F9D8A;
+  --primary-dark: #0B6E61;
+  --primary-container: #D6F5EF;
+  --on-primary-container: #064E45;
+  --secondary: #F59E0B;
+  --secondary-container: #FEF3C7;
+  --on-secondary-container: #78350F;
+  --tertiary: #16A34A;
+  --tertiary-container: #DCFCE7;
+  --on-tertiary-container: #14532D;
+  --error: #DC2626;
+  --error-container: #FEE2E2;
+  --on-error-container: #7F1D1D;
+  --text-primary: #111C1A;
+  --text-secondary: #4E635E;
+  --outline: #CCE0DB;
+}
+
+.dark {
+  --bg: #0E1513;
+  --surface: #17211E;
+  --surface-variant: #21302C;
+  --primary: #2DD4BF;
+  --primary-dark: #14B8A6;
+  --primary-container: #123B34;
+  --on-primary-container: #CCFBF1;
+  --secondary: #FBBF24;
+  --secondary-container: #422D09;
+  --on-secondary-container: #FEF3C7;
+  --tertiary: #4ADE80;
+  --tertiary-container: #11381F;
+  --on-tertiary-container: #DCFCE7;
+  --error: #F87171;
+  --error-container: #451214;
+  --on-error-container: #FEE2E2;
+  --text-primary: #ECF4F2;
+  --text-secondary: #A0B8B2;
+  --outline: #2D423C;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  direction: rtl;
+  font-family: "Vazirmatn", Tahoma, "Segoe UI", system-ui, sans-serif;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes shimmerPulse {
+  0%, 100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+.animate-shimmer-pulse {
+  animation: shimmerPulse 1.3s ease-in-out infinite;
+}
