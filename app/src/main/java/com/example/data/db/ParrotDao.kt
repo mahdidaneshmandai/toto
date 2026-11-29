@@ -1,10 +1,9 @@
 package com.example.data.db
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 // رابط دسترسی به داده‌های Room همراه با کوئری‌های واکنش‌گرا و حذف آبشاری تراکنشی
@@ -18,10 +17,10 @@ interface ParrotDao {
     @Query("SELECT * FROM birds ORDER BY createdAt ASC")
     suspend fun getAllBirdsOnce(): List<BirdEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertBird(bird: BirdEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertBirds(birds: List<BirdEntity>)
 
     @Query("DELETE FROM birds WHERE id = :birdId")
@@ -34,10 +33,10 @@ interface ParrotDao {
     @Query("SELECT * FROM weights ORDER BY date ASC, createdAt ASC")
     suspend fun getAllWeightsOnce(): List<WeightEntryEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertWeight(entry: WeightEntryEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertWeights(entries: List<WeightEntryEntity>)
 
     @Query("DELETE FROM weights WHERE id = :id")
@@ -53,10 +52,10 @@ interface ParrotDao {
     @Query("SELECT * FROM care_logs ORDER BY date DESC, createdAt DESC")
     suspend fun getAllCareLogsOnce(): List<CareLogEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCareLog(log: CareLogEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertCareLogs(logs: List<CareLogEntity>)
 
     @Query("DELETE FROM care_logs WHERE id = :id")
@@ -75,10 +74,10 @@ interface ParrotDao {
     @Query("SELECT * FROM reminders ORDER BY time ASC, createdAt ASC")
     suspend fun getAllRemindersOnce(): List<ReminderEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertReminder(reminder: ReminderEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertReminders(reminders: List<ReminderEntity>)
 
     @Query("DELETE FROM reminders WHERE id = :id")
@@ -94,10 +93,10 @@ interface ParrotDao {
     @Query("SELECT * FROM reminder_completions")
     suspend fun getAllCompletionsOnce(): List<ReminderCompletionEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCompletion(completion: ReminderCompletionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertCompletions(completions: List<ReminderCompletionEntity>)
 
     @Query("DELETE FROM reminder_completions WHERE reminderId = :reminderId AND occurrenceDate = :occurrenceDate")
@@ -113,10 +112,10 @@ interface ParrotDao {
     @Query("SELECT * FROM vet_visits ORDER BY date DESC, createdAt DESC")
     suspend fun getAllVetVisitsOnce(): List<VetVisitEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertVetVisit(visit: VetVisitEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertVetVisits(visits: List<VetVisitEntity>)
 
     @Query("DELETE FROM vet_visits WHERE id = :id")
@@ -132,10 +131,10 @@ interface ParrotDao {
     @Query("SELECT * FROM vet_orders ORDER BY completed ASC, createdAt DESC")
     suspend fun getAllVetOrdersOnce(): List<VetOrderEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertVetOrder(order: VetOrderEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertVetOrders(orders: List<VetOrderEntity>)
 
     @Query("DELETE FROM vet_orders WHERE id = :id")
@@ -151,10 +150,10 @@ interface ParrotDao {
     @Query("SELECT * FROM medications ORDER BY startDate DESC, createdAt DESC")
     suspend fun getAllMedicationsOnce(): List<MedicationEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertMedication(med: MedicationEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertMedications(meds: List<MedicationEntity>)
 
     @Query("DELETE FROM medications WHERE id = :id")
@@ -170,10 +169,10 @@ interface ParrotDao {
     @Query("SELECT * FROM training_sessions ORDER BY date DESC, createdAt DESC")
     suspend fun getAllTrainingSessionsOnce(): List<TrainingSessionEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertTrainingSession(session: TrainingSessionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertTrainingSessions(sessions: List<TrainingSessionEntity>)
 
     @Query("DELETE FROM training_sessions WHERE id = :id")
@@ -189,10 +188,10 @@ interface ParrotDao {
     @Query("SELECT * FROM vocabulary ORDER BY learnedDate DESC, createdAt DESC")
     suspend fun getAllVocabularyOnce(): List<VocabularyItemEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertVocabulary(item: VocabularyItemEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertVocabulary(items: List<VocabularyItemEntity>)
 
     @Query("DELETE FROM vocabulary WHERE id = :id")
@@ -208,10 +207,10 @@ interface ParrotDao {
     @Query("SELECT * FROM breeding_events ORDER BY date DESC, createdAt DESC")
     suspend fun getAllBreedingEventsOnce(): List<BreedingEventEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertBreedingEvent(event: BreedingEventEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertBreedingEvents(events: List<BreedingEventEntity>)
 
     @Query("DELETE FROM breeding_events WHERE id = :id")
@@ -315,37 +314,16 @@ interface ParrotDao {
         if (breeding.isNotEmpty()) insertBreedingEvents(breeding)
     }
 
-    // آرشیو شماره‌های مجله
-    @Query("SELECT * FROM magazine_editions ORDER BY dateISO DESC")
-    fun observeMagazineEditions(): Flow<List<MagazineEditionEntity>>
+    // کش آفلاین مجله روزانه
+    @Query("SELECT * FROM magazine_cache WHERE cacheKey = :cacheKey LIMIT 1")
+    suspend fun getMagazineCache(cacheKey: String): MagazineCacheEntity?
 
-    @Query("SELECT * FROM magazine_editions ORDER BY dateISO DESC")
-    suspend fun getMagazineEditionsOnce(): List<MagazineEditionEntity>
+    @Query("SELECT * FROM magazine_cache ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestMagazineCache(): MagazineCacheEntity?
 
-    @Query("SELECT * FROM magazine_editions WHERE dateISO = :dateISO LIMIT 1")
-    suspend fun getMagazineEditionByDate(dateISO: String): MagazineEditionEntity?
+    @Upsert
+    suspend fun upsertMagazineCache(entry: MagazineCacheEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertMagazineEdition(edition: MagazineEditionEntity)
-
-    // مقاله‌های ذخیره‌شده مجله
-    @Query("SELECT * FROM magazine_bookmarks ORDER BY savedAt DESC")
-    fun observeMagazineBookmarks(): Flow<List<MagazineBookmarkEntity>>
-
-    @Query("SELECT * FROM magazine_bookmarks ORDER BY savedAt DESC")
-    suspend fun getMagazineBookmarksOnce(): List<MagazineBookmarkEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertMagazineBookmark(bookmark: MagazineBookmarkEntity)
-
-    @Query("DELETE FROM magazine_bookmarks WHERE id = :articleId")
-    suspend fun deleteMagazineBookmarkById(articleId: String)
-
-    // وضعیت مطالعه مقاله‌های مجله
-    @Query("SELECT articleId FROM magazine_read_articles")
-    fun observeReadArticleIds(): Flow<List<String>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun markArticleRead(entry: MagazineReadArticleEntity)
+    @Query("DELETE FROM magazine_cache")
+    suspend fun clearMagazineCache()
 }
-

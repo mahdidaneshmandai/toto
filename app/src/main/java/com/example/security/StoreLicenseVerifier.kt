@@ -24,6 +24,14 @@ object StoreLicenseVerifier {
     const val MYKET_PACKAGE = "ir.mservices.market"
     const val PLAY_PACKAGE = "com.android.vending"
 
+    fun isRsaPublicKeyConfigured(base64PublicKey: String = BuildConfig.STORE_RSA_PUBLIC_KEY): Boolean {
+        val trimmed = base64PublicKey.trim()
+        return trimmed.isNotBlank() &&
+            trimmed != "TEMP" &&
+            trimmed != "UNSET" &&
+            !trimmed.startsWith("YOUR_")
+    }
+
     // بررسی امضای دیجیتال RSA (استاندارد IAB کافه‌بازار / پولکی و مایکت)
     fun verifyRsaPurchaseSignature(
         signedDataJson: String,
@@ -33,9 +41,7 @@ object StoreLicenseVerifier {
         if (
             signedDataJson.isBlank() ||
             base64Signature.isBlank() ||
-            base64PublicKey.isBlank() ||
-            base64PublicKey.trim() == "UNSET" ||
-            base64PublicKey.trim().startsWith("YOUR_")
+            !isRsaPublicKeyConfigured(base64PublicKey)
         ) {
             return false
         }

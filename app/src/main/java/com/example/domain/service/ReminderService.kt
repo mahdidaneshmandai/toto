@@ -60,9 +60,9 @@ object ReminderService {
         completions: List<ReminderCompletion>,
         medications: List<Medication>,
         nowTimeHHmm: String = JalaliUtils.currentTimeHHmm(),
-        nowEpochMs: Long = System.currentTimeMillis()
+        nowEpochMs: Long = System.currentTimeMillis(),
+        todayISO: String = JalaliUtils.todayISO()
     ): List<TodayOccurrence> {
-        val todayISO = JalaliUtils.todayISO()
         val completionMap = completions
             .filter { it.occurrenceDate == targetISO }
             .associateBy { it.reminderId }

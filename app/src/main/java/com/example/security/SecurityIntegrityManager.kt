@@ -116,9 +116,10 @@ object SecurityIntegrityManager {
         // ۱. بررسی امضای دیجیتال گواهی انتشار (جلوگیری از Re-sign با Apktool / Lucky Patcher)
         val expectedNormalized = expectedReleaseCertSha256.trim().replace(":", "").uppercase()
         val hasConfiguredReleaseCert = expectedNormalized.isNotEmpty() &&
+            expectedNormalized != "TEMP" &&
             expectedNormalized != "UNSET" &&
             !expectedNormalized.startsWith("YOUR_")
-        if (hasConfiguredReleaseCert && certSha256 != expectedNormalized) {
+        if (hasConfiguredReleaseCert && certSha256 != null && certSha256 != expectedNormalized) {
             status = IntegrityStatus.INVALID_SIGNATURE
             threats.add("signature_mismatch")
         }

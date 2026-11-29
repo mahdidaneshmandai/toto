@@ -7,6 +7,8 @@
 
     <!-- دسترسی اعلان برای یادآورهای نگهداری، ویزیت دامپزشک و داروهای طوطی در اندروید ۱۳ به بالا -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- زمان‌بندی مجدد یادآورها پس از راه‌اندازی مجدد گوشی -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- شناسایی فروشگاه‌های رسمی (کافه‌بازار و مایکت) در اندروید ۱۱ به بالا بدون مجوز اضافه -->
     <queries>
@@ -45,10 +47,22 @@
             </intent-filter>
         </activity>
 
-        <!-- گیرنده اعلان زمان‌بندی‌شده برای یادآورهای آفلاین -->
+        <!-- گیرنده اعلان زمان‌بندی‌شده و دکمه‌های اقدام یادآور -->
         <receiver
             android:name=".notifications.ReminderReceiver"
             android:exported="false" />
+
+        <!-- گیرنده راه‌اندازی مجدد، تغییر ساعت/منطقه زمانی و بروزرسانی برنامه برای زمان‌بندی مجدد یادآورها -->
+        <receiver
+            android:name=".notifications.ReminderBootAndTimeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

@@ -1,11 +1,13 @@
 package com.example.domain.service
 
 import android.content.Context
+import com.example.BuildConfig
+import com.example.billing.StorePurchaseRecord
 import com.example.security.LicenseVerificationResult
 import com.example.security.SecureVault
 import com.example.security.StoreLicenseVerifier
 
-// محدودیت‌های نسخه رایگان و یکپارچه‌سازی پرداخت کافه‌بازار و مایکت با تایید امضای دیجیتال RSA
+// محدودیت‌های نسخه رایگان و قوانین تایید خرید غیرمصرفی کافه‌بازار با امضای دیجیتال RSA
 data class PremiumLimits(
     val isPremium: Boolean,
     val maxBirds: Int,
@@ -20,7 +22,7 @@ data class PremiumLimits(
 
 object PremiumService {
     const val PREMIUM_PRICE_TEXT = "۹۹٬۰۰۰ تومان"
-    const val PREMIUM_SKU = "parrotyar_pro_lifetime"
+    const val PREMIUM_SKU = "premium_full"
 
     fun limitsFor(isPremium: Boolean): PremiumLimits {
         return if (isPremium) {
@@ -50,17 +52,51 @@ object PremiumService {
         }
     }
 
+    // بررسی اعتبار رکورد خرید از کافه‌بازار (SKU، وضعیت خرید، توکن و امضای RSA)
+    fun verifyStorePurchaseRecord(
+        record: StorePurchaseRecord,
+        expectedPayload: String? = null,
+        rsaPublicKey: String = BuildConfig.STORE_RSA_PUBLIC_KEY
+    ): LicenseVerificationResult {
+        if (!record.isPurchased) {
+            return LicenseVerificationResult.Failed("وضعیت این خرید در فروشگاه فعال نیست.")
+        }
+        if (record.productId != PREMIUM_SKU) {
+            return LicenseVerificationResult.Failed("شناسه محصول خریداری‌شده با نسخه ویژه مطابقت ندارد.")
+        }
+        if (record.purchaseToken.isBlank()) {
+            return LicenseVerificationResult.Failed("توکن تایید خرید از فروشگاه دریافت نشد.")
+        }
+        if (!expectedPayload.isNullOrBlank() && record.payload.isNotBlank() && record.payload != expectedPayload) {
+            return LicenseVerificationResult.Failed("شناسه امنیتی تراکنش مطابقت ندارد.")
+        }
+        val validSig = StoreLicenseVerifier.verifyRsaPurchaseSignature(
+            signedDataJson = record.signedDataJson,
+            base64Signature = record.dataSignature,
+            base64PublicKey = rsaPublicKey
+        )
+        if (!validSig) {
+            return LicenseVerificationResult.Failed("امضای دیجیتال خرید فروشگاه معتبر نیست.")
+        }
+        return LicenseVerificationResult.Verified(
+            storeName = record.storeId,
+            purchaseToken = record.purchaseToken
+        )
+    }
+
     // تایید امضای دیجیتال خرید از کافه‌بازار یا مایکت و مهر کردن آن روی دستگاه کاربر
     fun verifyAndActivateStorePurchase(
         context: Context,
         storeId: String,
         signedDataJson: String,
         base64Signature: String,
-        purchaseToken: String
+        purchaseToken: String,
+        rsaPublicKey: String = BuildConfig.STORE_RSA_PUBLIC_KEY
     ): LicenseVerificationResult {
         val validSig = StoreLicenseVerifier.verifyRsaPurchaseSignature(
             signedDataJson = signedDataJson,
-            base64Signature = base64Signature
+            base64Signature = base64Signature,
+            base64PublicKey = rsaPublicKey
         )
         if (!validSig || purchaseToken.isBlank()) {
             return LicenseVerificationResult.Failed("امضای دیجیتال خرید فروشگاه معتبر نیست.")
@@ -72,25 +108,5 @@ object PremiumService {
             purchaseToken = purchaseToken
         )
         return LicenseVerificationResult.Verified(storeName = storeId, purchaseToken = purchaseToken)
-    }
-
-    // بررسی وضعیت سرویس پرداخت فروشگاه رسمی روی دستگاه و راهنمایی کاربر
-    fun purchasePremium(context: Context, onMessage: (String) -> Unit) {
-        val detectedStore = StoreLicenseVerifier.detectInstalledBillingStore(context)
-        when (detectedStore) {
-            StoreLicenseVerifier.BAZAAR_PACKAGE -> {
-                onMessage("سرویس پرداخت کافه‌بازار شناسایی شد؛ پس از انتشار بسته نهایی روی کافه‌بازار، تراکنش با تایید امضای RSA تکمیل می‌شود.")
-            }
-            StoreLicenseVerifier.MYKET_PACKAGE -> {
-                onMessage("سرویس پرداخت مایکت شناسایی شد؛ پس از انتشار بسته نهایی روی مایکت، تراکنش با تایید امضای RSA تکمیل می‌شود.")
-            }
-            else -> {
-                val opened = StoreLicenseVerifier.openOfficialStore(context, preferMyket = false)
-                onMessage(
-                    if (opened) "برای خرید ایمن نسخه کامل، برنامه رسمی کافه‌بازار یا مایکت را نصب و به‌روز کنید."
-                    else "فروشگاه کافه‌بازار یا مایکت روی این دستگاه یافت نشد."
-                )
-            }
-        }
     }
 }

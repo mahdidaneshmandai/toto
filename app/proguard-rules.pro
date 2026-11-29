@@ -23,9 +23,13 @@
 -keep class com.example.ParrotYarApp { *; }
 -keep class com.example.MainActivity { *; }
 -keep class com.example.notifications.ReminderReceiver { *; }
+-keep class com.example.notifications.ReminderBootAndTimeReceiver { *; }
 -keep class com.example.security.** { *; }
 
-# حفظ قوانین استاندارد Firebase و App Check
+# حفظ قوانین پرداخت درون‌برنامه‌ای کافه‌بازار (Poolakey) و مدل‌های بیلینگ
+-keep class ir.cafebazaar.poolakey.** { *; }
+-keep class com.android.vending.billing.** { *; }
+-keep class com.example.billing.** { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -dontwarn javax.annotation.**
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement

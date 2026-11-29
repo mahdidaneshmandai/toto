@@ -26,6 +26,7 @@ import com.example.data.staticdata.SpeciesData
 import com.example.data.staticdata.ToxicHouseholdData
 import com.example.ui.components.FoodStatusBadge
 import com.example.ui.components.PremiumGate
+import com.example.ui.components.VetDisclaimerBanner
 import com.example.util.PersianDigits
 
 // مرکز راهنماها: دسترسی به مجله روزانه، گونه‌ها، خوراکی‌های مجاز/سمی، خطرات خانه و سلامت
@@ -36,6 +37,7 @@ fun GuidesHubScreen(
     onOpenFoods: () -> Unit,
     onOpenHazards: () -> Unit,
     onOpenHealthHub: () -> Unit,
+    onOpenScientificSources: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -106,6 +108,17 @@ fun GuidesHubScreen(
                 onClick = onOpenHealthHub
             )
         }
+        item {
+            HubNavCard(
+                title = "منابع علمی و مراجع دامپزشکی",
+                subtitle = "AAV، LafeberVet، بنیاد جهانی طوطی‌ها، کرنل و راهنمای مرک",
+                iconVector = Icons.Default.Verified,
+                tint = MaterialTheme.colorScheme.primary,
+                tag = "hub_sources_btn",
+                onClick = onOpenScientificSources
+            )
+        }
+        item { VetDisclaimerBanner() }
     }
 }
 
@@ -298,6 +311,7 @@ fun SpeciesDetailScreen(
         BulletSectionCard("بیماری‌های شایع", sp.commonDiseases)
         BulletSectionCard("غنی‌سازی و بازی", sp.enrichment)
         BulletSectionCard("نکات کلیدی نگهداری", sp.careTips)
+        VetDisclaimerBanner()
     }
 }
 
@@ -359,6 +373,7 @@ fun FoodsScreen(
         Spacer(Modifier.height(10.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { VetDisclaimerBanner() }
             items(filtered, key = { it.id }) { food ->
                 val unlocked = isPremium || food.freeTier
                 FoodRowCard(food = food, unlocked = unlocked, onUpgradeClick = onUpgradeClick)
@@ -434,6 +449,7 @@ fun HouseholdHazardsScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { VetDisclaimerBanner() }
         items(ToxicHouseholdData.all, key = { it.id }) { hazard ->
             Card(
                 shape = RoundedCornerShape(18.dp),

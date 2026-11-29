@@ -95,17 +95,20 @@ class ParrotYarDebugAgentTest {
         assertEquals(92.5, fetchedVisit?.weightAtVisitGrams ?: 0.0, 0.01)
         assertTrue(snapWithCustom.vetOrders.any { it.id == "custom_order_1" })
 
-        // پاک کردن داده‌های نمونه نباید داده‌های کاربر را حذف کند
-        repository.clearDemoData()
-        val afterClearDemo = repository.getAllSnapshot()
-        assertTrue(afterClearDemo.birds.none { it.id.startsWith("demo_") })
-        assertTrue(afterClearDemo.vetOrders.any { it.id == "custom_order_1" })
-
-        // با بازگرداندن یک پرنده اختصاصی و حذف آبشاری آن، تمام رکوردهای وابسته پاک می‌شوند
+        // ایجاد پرنده اختصاصی کاربر همراه با دستور دامپزشک
         repository.upsertBird(Bird("custom_bird_1", "طلا", "budgie", Gender.FEMALE))
         repository.upsertVetOrder(
             VetOrder("custom_order_2", "custom_bird_1", null, "قرنطینه ۷ روزه", VetOrderCategory.ENVIRONMENT)
         )
+
+        // پاک کردن داده‌های نمونه با FK CASCADE فقط داده‌های demo_ را حذف می‌کند و داده‌های کاربر باقی می‌مانند
+        repository.clearDemoData()
+        val afterClearDemo = repository.getAllSnapshot()
+        assertTrue(afterClearDemo.birds.none { it.id.startsWith("demo_") })
+        assertTrue(afterClearDemo.birds.any { it.id == "custom_bird_1" })
+        assertTrue(afterClearDemo.vetOrders.any { it.id == "custom_order_2" })
+
+        // حذف آبشاری پرنده کاربر، تمام رکوردهای وابسته آن را پاک می‌کند
         repository.deleteBirdCascade("custom_bird_1")
         val afterCascade = repository.getAllSnapshot()
         assertTrue(afterCascade.birds.none { it.id == "custom_bird_1" })
@@ -340,6 +343,49 @@ class ParrotYarDebugAgentTest {
         )
         assertFalse(hooked.allowed)
         assertEquals(IntegrityStatus.TAMPER_OR_HOOK_DETECTED, hooked.status)
+
+        // مقدار TEMP برای گواهی پیکربندی‌نشده نباید باعث قفل نسخه انتشار شود
+        val tempCertReport = SecurityIntegrityManager.evaluatePolicy(
+            isDebugBuild = false,
+            installerPackage = StoreLicenseVerifier.BAZAAR_PACKAGE,
+            certSha256 = "DEADCAFE",
+            expectedReleaseCertSha256 = "TEMP",
+            debuggableFlag = false,
+            debuggerAttached = false,
+            hasTamperApps = false,
+            hasHookLibraries = false,
+            hasSuBinary = false
+        )
+        assertTrue(tempCertReport.allowed)
+
+        // اگر سیستم‌عامل نتوانست اثرانگشت گواهی را بخواند (null)، نباید خریدار واقعی مسدود شود
+        val nullCertReport = SecurityIntegrityManager.evaluatePolicy(
+            isDebugBuild = false,
+            installerPackage = StoreLicenseVerifier.PLAY_PACKAGE,
+            certSha256 = null,
+            expectedReleaseCertSha256 = expectedCert,
+            debuggableFlag = false,
+            debuggerAttached = false,
+            hasTamperApps = false,
+            hasHookLibraries = false,
+            hasSuBinary = false
+        )
+        assertTrue(nullCertReport.allowed)
+    }
+
+    @Test
+    fun medicalAndHazardStaticDataContainsNoDrugDosesOrBrassAdvice() {
+        val allFirstAidText = com.example.data.staticdata.FirstAidData.cards.joinToString("\n") {
+            "${it.titleFa} ${it.urgencyNote} ${it.steps.joinToString(" ")} ${it.doNotDo}"
+        }
+        val allHazardsText = com.example.data.staticdata.ToxicHouseholdData.all.joinToString("\n") {
+            "${it.titleFa} ${it.description} ${it.prevention}"
+        }
+        val forbidden = listOf("اکسی‌توسین", "کلسیم تزریقی", "بتادین", "کورتون", "آنتی‌بیوتیک")
+        forbidden.forEach { term ->
+            assertFalse("FirstAidData should not contain $term", allFirstAidText.contains(term))
+        }
+        assertFalse(allHazardsText.contains("برنجی"))
     }
 
     @Test

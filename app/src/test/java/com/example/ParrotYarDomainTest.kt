@@ -68,7 +68,8 @@ class ParrotYarDomainTest {
             reminders = listOf(rDaily, rWeeklySat, rWeeklySun),
             completions = listOf(comp),
             medications = emptyList(),
-            nowTimeHHmm = "09:00"
+            nowTimeHHmm = "09:00",
+            todayISO = targetDate
         )
         assertEquals(2, list.size)
         assertTrue(list.any { it.reminderId == "r2" && it.state == OccurrenceState.DUE })

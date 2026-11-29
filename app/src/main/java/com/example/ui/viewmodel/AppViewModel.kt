@@ -2,20 +2,25 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import androidx.activity.result.ActivityResultRegistry
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.ParrotYarApp
-import com.example.ai.MagazineArticle
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
-import com.example.data.db.MagazineEditionArchive
+import com.example.billing.BillingGateway
+import com.example.billing.BillingPurchaseResult
+import com.example.billing.BillingQueryResult
+import com.example.billing.BillingUiState
+import com.example.billing.PoolakeyBillingGateway
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.*
 import com.example.notifications.NotificationService
 import com.example.security.InputSanitizer
 import com.example.security.IntegrityReport
+import com.example.security.LicenseVerificationResult
 import com.example.security.SecurityIntegrityManager
 import com.example.util.JalaliUtils
 import kotlinx.coroutines.flow.*
@@ -48,7 +53,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ParrotYarApp
     private val repository = app.repository
     private val settingsStore = app.settingsStore
-    private val magazineService by lazy { ParrotMagazineService(app) }
+    private val magazineService by lazy { ParrotMagazineService(repository) }
+    private var billingGateway: BillingGateway = PoolakeyBillingGateway(app)
+    private var rsaKeyForBilling: String = BuildConfig.STORE_RSA_PUBLIC_KEY
+
+    private val _billingState = MutableStateFlow(billingGateway.billingState.value)
+    val billingState: StateFlow<BillingUiState> = _billingState.asStateFlow()
 
     private val _integrityReport = MutableStateFlow(SecurityIntegrityManager.verifyEnvironment(app))
     val integrityReport: StateFlow<IntegrityReport> = _integrityReport.asStateFlow()
@@ -57,34 +67,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _integrityReport.value = SecurityIntegrityManager.verifyEnvironment(app)
     }
 
-    private val _magazineState = MutableStateFlow<MagazineUiState>(
-        magazineService.getCachedEdition()?.let { (date, articles) ->
-            if (date == JalaliUtils.todayISO()) MagazineUiState.Success(articles, date, fromCache = true)
-            else MagazineUiState.Idle
-        } ?: MagazineUiState.Idle
-    )
+    private val _magazineState = MutableStateFlow<MagazineUiState>(MagazineUiState.Idle)
     val magazineState: StateFlow<MagazineUiState> = _magazineState.asStateFlow()
-
-    val bookmarkedArticles: StateFlow<List<MagazineArticle>> = repository.magazineBookmarksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val readArticleIds: StateFlow<Set<String>> = repository.readArticleIdsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    val archivedEditions: StateFlow<List<MagazineEditionArchive>> = repository.magazineEditionsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    private val _selectedArchiveDateISO = MutableStateFlow<String?>(null)
-    val selectedArchiveDateISO: StateFlow<String?> = _selectedArchiveDateISO.asStateFlow()
 
     init {
         viewModelScope.launch {
-            magazineService.getCachedEdition()?.let { (date, articles) ->
-                if (articles.isNotEmpty()) {
-                    runCatching { repository.saveMagazineEdition(date, articles) }
-                }
+            billingGateway.billingState.collect { st ->
+                _billingState.value = st
             }
         }
+        viewModelScope.launch {
+            val cached = magazineService.getCachedEdition()
+            if (cached != null && _magazineState.value is MagazineUiState.Idle) {
+                val (cachedDate, articles) = cached
+                val today = JalaliUtils.todayISO()
+                _magazineState.value = MagazineUiState.Success(
+                    articles = articles,
+                    dateISO = cachedDate,
+                    fromCache = true,
+                    isStale = cachedDate != today
+                )
+            }
+        }
+        restorePurchases(isUserTriggered = false)
+    }
+
+    internal fun setBillingGatewayForTest(gateway: BillingGateway, rsaPublicKey: String) {
+        billingGateway.disconnect()
+        billingGateway = gateway
+        rsaKeyForBilling = rsaPublicKey
+        viewModelScope.launch {
+            gateway.billingState.collect { st ->
+                _billingState.value = st
+            }
+        }
+    }
+
+    override fun onCleared() {
+        billingGateway.disconnect()
+        super.onCleared()
     }
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -92,61 +113,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadDailyMagazine(topicHintFa: String? = null, forceRefresh: Boolean = false) {
         viewModelScope.launch {
-            _selectedArchiveDateISO.value = null
             _magazineState.value = MagazineUiState.Loading
-            val latestSettings = settingsStore.settingsFlow.first()
             val speciesName = uiState.value.selectedBird?.let { b ->
                 SpeciesData.findById(b.speciesId)?.nameFa
             }
-            val result = magazineService.fetchDailyMagazine(
-                feedBaseUrl = latestSettings.magazineWorkerUrl,
+            _magazineState.value = magazineService.fetchDailyMagazine(
                 speciesFocusFa = speciesName,
                 topicHintFa = topicHintFa,
                 forceRefresh = forceRefresh
             )
-            if (result is MagazineUiState.Success && result.articles.isNotEmpty()) {
-                runCatching { repository.saveMagazineEdition(result.dateISO, result.articles) }
-            }
-            _magazineState.value = result
-        }
-    }
-
-    fun selectArchivedMagazineEdition(dateISO: String?) {
-        _selectedArchiveDateISO.value = dateISO
-    }
-
-    fun toggleMagazineBookmark(article: MagazineArticle) {
-        launchSafe {
-            val isCurrentlySaved = bookmarkedArticles.value.any { it.id == article.id }
-            repository.setMagazineBookmark(article, !isCurrentlySaved)
-            showToast(if (!isCurrentlySaved) "مقاله در ذخیره‌شده‌ها قرار گرفت." else "از ذخیره‌شده‌ها برداشته شد.")
-        }
-    }
-
-    fun markMagazineArticleRead(articleId: String) {
-        viewModelScope.launch {
-            runCatching { repository.markArticleRead(articleId) }
-        }
-    }
-
-    fun findMagazineArticleById(articleId: String): MagazineArticle? {
-        val currentArticles = when (val st = _magazineState.value) {
-            is MagazineUiState.Success -> st.articles
-            is MagazineUiState.Error -> st.cachedArticles
-            else -> emptyList()
-        }
-        currentArticles.firstOrNull { it.id == articleId }?.let { return it }
-        bookmarkedArticles.value.firstOrNull { it.id == articleId }?.let { return it }
-        archivedEditions.value.forEach { edition ->
-            edition.articles.firstOrNull { it.id == articleId }?.let { return it }
-        }
-        return null
-    }
-
-    fun setMagazineWorkerUrl(url: String) {
-        launchSafe("تنظیمات سرویس مجله به‌روزرسانی شد.") {
-            settingsStore.setMagazineWorkerUrl(url)
-            loadDailyMagazine(forceRefresh = true)
         }
     }
 
@@ -443,6 +418,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     snoozeUntil = until
                 )
             )
+            if (uiState.value.settings.notificationsEnabled) {
+                NotificationService.scheduleSnooze(
+                    context = app,
+                    reminderId = occ.reminderId,
+                    occurrenceDate = occ.occurrenceDate,
+                    title = occ.title,
+                    body = "یادآور ${occ.kind.labelFa} در طوطی‌یار",
+                    minutes = minutes
+                )
+            }
         }
     }
 
@@ -600,16 +585,96 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun triggerPurchasePremium() {
-        PremiumService.purchasePremium(app) { msg -> showToast(msg) }
+    fun refreshPremiumCatalog() {
+        viewModelScope.launch {
+            billingGateway.fetchProductDetails(PremiumService.PREMIUM_SKU)
+        }
     }
 
-    // پشتیبان‌گیری JSON
+    fun restorePurchases(isUserTriggered: Boolean = true) {
+        viewModelScope.launch {
+            when (val res = billingGateway.queryOwnedPurchases()) {
+                is BillingQueryResult.Success -> {
+                    val matched = res.purchases.firstOrNull { it.productId == PremiumService.PREMIUM_SKU && it.isPurchased }
+                    if (matched != null) {
+                        when (val verified = PremiumService.verifyStorePurchaseRecord(
+                            record = matched,
+                            expectedPayload = null,
+                            rsaPublicKey = rsaKeyForBilling
+                        )) {
+                            is LicenseVerificationResult.Verified -> {
+                                settingsStore.setPremium(
+                                    premium = true,
+                                    storeId = verified.storeName,
+                                    purchaseToken = verified.purchaseToken
+                                )
+                                if (isUserTriggered) {
+                                    showToast("نسخه ویژه شما با موفقیت بازیابی و فعال شد.")
+                                }
+                            }
+                            is LicenseVerificationResult.Failed -> {
+                                if (isUserTriggered) showToast(verified.reasonFa)
+                            }
+                        }
+                    } else if (isUserTriggered) {
+                        showToast("خرید فعالی برای این حساب در کافه‌بازار یافت نشد.")
+                    }
+                }
+                is BillingQueryResult.Error -> {
+                    if (isUserTriggered) showToast(res.messageFa)
+                }
+            }
+        }
+    }
+
+    fun purchasePremium(registry: ActivityResultRegistry?) {
+        if (registry == null) {
+            showToast("امکان باز کردن صفحه پرداخت در این وضعیت وجود ندارد.")
+            return
+        }
+        viewModelScope.launch {
+            val nonce = UUID.randomUUID().toString()
+            when (val result = billingGateway.purchaseProduct(registry, PremiumService.PREMIUM_SKU, nonce)) {
+                is BillingPurchaseResult.Success -> {
+                    when (val verified = PremiumService.verifyStorePurchaseRecord(
+                        record = result.record,
+                        expectedPayload = nonce,
+                        rsaPublicKey = rsaKeyForBilling
+                    )) {
+                        is LicenseVerificationResult.Verified -> {
+                            settingsStore.setPremium(
+                                premium = true,
+                                storeId = verified.storeName,
+                                purchaseToken = verified.purchaseToken
+                            )
+                            showToast("خرید نسخه ویژه با موفقیت تایید و فعال شد.")
+                        }
+                        is LicenseVerificationResult.Failed -> {
+                            showToast(verified.reasonFa)
+                        }
+                    }
+                }
+                BillingPurchaseResult.Cancelled -> {
+                    showToast("پرداخت توسط شما لغو شد.")
+                }
+                is BillingPurchaseResult.Error -> {
+                    showToast(result.messageFa)
+                    if (result.messageFa.contains("بازیابی")) {
+                        restorePurchases(isUserTriggered = true)
+                    }
+                }
+            }
+        }
+    }
+
+    // پشتیبان‌گیری ZIP (شامل manifest، data.json، عکس‌های جداگانه و بررسی SHA-256) و پشتیبانی از JSON قدیمی
     suspend fun buildBackupJson(): String = BackupService.exportJson(repository)
 
-    fun restoreFromJson(jsonText: String, onSuccess: () -> Unit = {}) {
+    suspend fun buildBackupZipBytes(): ByteArray = BackupService.exportZipBytes(repository)
+
+    fun restoreFromBackupBytes(bytes: ByteArray, onSuccess: () -> Unit = {}) {
         launchSafe("تمام اطلاعات با موفقیت بازیابی شد.") {
-            val snapshot = BackupService.parseAndValidate(jsonText).getOrThrow()
+            val snapshot = BackupService.parseBackupBytes(bytes).getOrThrow()
             repository.restoreSnapshot(snapshot)
             val firstBirdId = snapshot.birds.firstOrNull()?.id
             settingsStore.setSelectedBirdId(firstBirdId)
@@ -617,6 +682,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             snapshot.reminders.forEach { NotificationService.scheduleNative(app, it, notifEnabled) }
             onSuccess()
         }
+    }
+
+    fun restoreFromJson(jsonText: String, onSuccess: () -> Unit = {}) {
+        restoreFromBackupBytes(jsonText.toByteArray(Charsets.UTF_8), onSuccess)
     }
 
     // چاپ گزارش A4 پرنده

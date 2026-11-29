@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -20,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.*
 import com.example.domain.service.ReminderService
 import com.example.domain.service.TodayOccurrence
+import com.example.notifications.NotificationService
 import com.example.ui.components.*
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
@@ -36,8 +42,20 @@ fun RemindersScreen(
     onToggleActive: (Reminder) -> Unit,
     onDeleteReminder: (String) -> Unit,
     onUpgradeClick: () -> Unit,
+    onEnableNotifications: () -> Unit = {},
+    onOpenBatteryGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var hasNotifPerm by remember {
+        mutableStateOf(NotificationService.hasNotificationPermission(context))
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted
+        if (granted) onEnableNotifications()
+    }
     val todayISO = remember { JalaliUtils.todayISO() }
     val todayOccurrences = remember(state.reminders, state.completions, state.medications, todayISO) {
         ReminderService.getOccurrencesForDate(
@@ -56,12 +74,60 @@ fun RemindersScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "اجازه ارسال اعلان غیرفعال است",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = "برای دریافت هشدار غذای پرنده و دارو در ساعت مقرر، دسترسی اعلان اندروید را فعال کنید.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                onClick = {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                                modifier = Modifier.testTag("grant_notif_perm_btn")
+                            ) {
+                                Text("فعال‌سازی دسترسی اعلان")
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
-                Text(
-                    text = "امروز (${JalaliUtils.formatJalali(todayISO, "long")})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "امروز (${JalaliUtils.formatJalali(todayISO, "long")})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = onOpenBatteryGuide,
+                        modifier = Modifier.testTag("reminders_battery_guide_btn")
+                    ) {
+                        Icon(Icons.Default.BatteryAlert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("رفع تاخیر اعلان")
+                    }
+                }
             }
 
             if (todayOccurrences.isEmpty()) {

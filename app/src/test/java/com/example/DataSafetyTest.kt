@@ -1,0 +1,199 @@
+package com.example
+
+import android.content.Context
+import android.util.Base64
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.ParrotDatabase
+import com.example.data.db.ParrotRepository
+import com.example.data.model.*
+import com.example.domain.service.BackupService
+import com.example.util.JalaliUtils
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DataSafetyTest {
+
+    private lateinit var context: Context
+    private lateinit var db: ParrotDatabase
+    private lateinit var repository: ParrotRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, ParrotDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = ParrotRepository(db.parrotDao())
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun parentUpsertPreservesChildrenAndDeleteCascadesViaForeignKey() = runTest {
+        val bird = Bird("b1", "کیوی", "cockatiel", Gender.MALE)
+        repository.upsertBird(bird)
+        repository.upsertWeight(WeightEntry("w1", "b1", 92.0, JalaliUtils.todayISO()))
+        repository.upsertCareLog(CareLog("c1", "b1", JalaliUtils.todayISO(), CareType.FED))
+        val visit = VetVisit("v1", "b1", JalaliUtils.todayISO(), reason = "چکاپ")
+        repository.upsertVetVisit(visit)
+        repository.upsertVetOrder(VetOrder("vo1", "b1", "v1", "توزین هفتگی"))
+
+        // به‌روزرسانی پرنده با @Upsert نباید رکوردهای فرزند را با CASCADE پاک کند
+        repository.upsertBird(bird.copy(name = "کیوی جدید", notes = "یادداشت جدید"))
+        val afterUpsert = repository.getAllSnapshot()
+        assertEquals("کیوی جدید", afterUpsert.birds.single().name)
+        assertEquals(1, afterUpsert.weights.size)
+        assertEquals(1, afterUpsert.careLogs.size)
+        assertEquals(1, afterUpsert.vetVisits.size)
+        assertEquals(1, afterUpsert.vetOrders.size)
+
+        // با حذف ویزیت، visitId در VetOrder با SET_NULL تهی می‌شود ولی خود سفارش باقی می‌ماند
+        repository.deleteVetVisit("v1")
+        val afterVisitDelete = repository.getAllSnapshot()
+        assertEquals(1, afterVisitDelete.vetOrders.size)
+        assertNull(afterVisitDelete.vetOrders.single().visitId)
+
+        // با حذف مستقیم پرنده از DAO، کلید خارجی CASCADE تمام رکوردهای فرزند را پاک می‌کند
+        db.parrotDao().deleteBirdById("b1")
+        val afterBirdDelete = repository.getAllSnapshot()
+        assertTrue(afterBirdDelete.birds.isEmpty())
+        assertTrue(afterBirdDelete.weights.isEmpty())
+        assertTrue(afterBirdDelete.careLogs.isEmpty())
+        assertTrue(afterBirdDelete.vetOrders.isEmpty())
+    }
+
+    @Test
+    fun migration3To4RemovesOrphansAndAddsForeignKeysCleanly() {
+        val dbName = "mig_3_4_${System.nanoTime()}.db"
+        val callback = object : SupportSQLiteOpenHelper.Callback(3) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE `birds` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `speciesId` TEXT NOT NULL, `gender` TEXT NOT NULL, `birthday` TEXT, `adoptionDate` TEXT, `photo` TEXT, `cageNote` TEXT, `notes` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `weights` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `grams` REAL NOT NULL, `date` TEXT NOT NULL, `note` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `care_logs` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `date` TEXT NOT NULL, `type` TEXT NOT NULL, `note` TEXT, `photo` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `reminders` (`id` TEXT NOT NULL, `birdId` TEXT, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `time` TEXT NOT NULL, `startDate` TEXT NOT NULL, `repeat` TEXT NOT NULL, `weekdaysCsv` TEXT NOT NULL, `active` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `reminder_completions` (`id` TEXT NOT NULL, `reminderId` TEXT NOT NULL, `occurrenceDate` TEXT NOT NULL, `status` TEXT NOT NULL, `snoozeUntil` INTEGER, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `vet_visits` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `date` TEXT NOT NULL, `clinic` TEXT, `vetName` TEXT, `clinicPhone` TEXT, `weightAtVisitGrams` REAL, `reason` TEXT NOT NULL, `testsPerformed` TEXT, `diagnosis` TEXT, `treatment` TEXT, `vetOrders` TEXT, `cost` INTEGER, `notes` TEXT, `nextVisitDate` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `vet_orders` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `visitId` TEXT, `instruction` TEXT NOT NULL, `category` TEXT NOT NULL, `dueDate` TEXT, `completed` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `medications` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `name` TEXT NOT NULL, `dose` TEXT, `timesCsv` TEXT NOT NULL, `startDate` TEXT NOT NULL, `endDate` TEXT, `notes` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `training_sessions` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `date` TEXT NOT NULL, `minutes` INTEGER NOT NULL, `skill` TEXT NOT NULL, `rating` INTEGER NOT NULL, `note` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `vocabulary` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `word` TEXT NOT NULL, `learnedDate` TEXT NOT NULL, `note` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `breeding_events` (`id` TEXT NOT NULL, `birdId` TEXT NOT NULL, `date` TEXT NOT NULL, `type` TEXT NOT NULL, `count` INTEGER, `note` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE `magazine_cache` (`cacheKey` TEXT NOT NULL, `dateISO` TEXT NOT NULL, `jsonPayload` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))")
+
+                db.execSQL("INSERT INTO birds VALUES ('b1', 'توتو', 'budgie', 'MALE', NULL, NULL, NULL, NULL, NULL, 1000)")
+                db.execSQL("INSERT INTO weights VALUES ('w_ok', 'b1', 38.0, '2026-11-28', NULL, 1000)")
+                db.execSQL("INSERT INTO weights VALUES ('w_orphan', 'missing_bird', 40.0, '2026-11-28', NULL, 1000)")
+                db.execSQL("INSERT INTO vet_orders VALUES ('vo1', 'b1', 'missing_visit', 'بررسی پرها', 'GENERAL', NULL, 0, 1000)")
+            }
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(dbName).callback(callback).build()
+        )
+        val rawDb = helper.writableDatabase
+        ParrotDatabase.MIGRATION_3_4.migrate(rawDb)
+
+        rawDb.query("SELECT id FROM weights").use { c ->
+            assertEquals(1, c.count)
+            assertTrue(c.moveToFirst())
+            assertEquals("w_ok", c.getString(0))
+        }
+        rawDb.query("SELECT visitId FROM vet_orders WHERE id='vo1'").use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.isNull(0))
+        }
+        rawDb.close()
+        helper.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun backupZipRoundTripsPhotosVerifiesSha256AndBlocksZipSlip() = runTest {
+        val sampleImageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4)
+        val photoDataUri = "data:image/jpeg;base64," + Base64.encodeToString(sampleImageBytes, Base64.NO_WRAP)
+
+        repository.upsertBird(Bird("b1", "پسته", "green_cheek", Gender.FEMALE, photo = photoDataUri))
+        repository.upsertCareLog(CareLog("c1", "b1", JalaliUtils.todayISO(), CareType.BATH, photo = photoDataUri))
+        repository.upsertWeight(WeightEntry("w1", "b1", 72.5, JalaliUtils.todayISO()))
+
+        val zipBytes = BackupService.exportZipBytes(repository)
+        val entryNames = mutableListOf<String>()
+        var manifestText = ""
+        var dataText = ""
+
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            while (true) {
+                val e = zis.nextEntry ?: break
+                entryNames.add(e.name)
+                val content = zis.readBytes()
+                if (e.name == "manifest.json") manifestText = String(content, Charsets.UTF_8)
+                if (e.name == "data.json") dataText = String(content, Charsets.UTF_8)
+                zis.closeEntry()
+            }
+        }
+
+        assertTrue("manifest.json" in entryNames)
+        assertTrue("data.json" in entryNames)
+        assertTrue("photos/bird_b1.jpg" in entryNames)
+        assertTrue("photos/care_c1.jpg" in entryNames)
+        assertTrue(manifestText.contains("\"sha256\""))
+        val dataJson = org.json.JSONObject(dataText)
+        val firstBirdRef = dataJson.getJSONObject("tables").getJSONArray("birds").getJSONObject(0).getString("photoRef")
+        assertEquals("photos/bird_b1.jpg", firstBirdRef)
+        assertFalse(dataText.contains("data:image/jpeg;base64"))
+
+        // بازیابی کامل از ZIP باید عکس‌های Base64 و جداول را دقیقاً برگرداند
+        val parsed = BackupService.parseBackupBytes(zipBytes)
+        assertTrue(parsed.isSuccess)
+        val restored = parsed.getOrThrow()
+        assertEquals(photoDataUri, restored.birds.single().photo)
+        assertEquals(photoDataUri, restored.careLogs.single().photo)
+        assertEquals(72.5, restored.weights.single().grams, 0.01)
+
+        // رد کردن فایل دستکاری‌شده با عدم تطابق SHA-256
+        val badManifest = manifestText.replace(Regex("\"sha256\": \"[0-9a-f]+\""), "\"sha256\": \"0000deadbeef\"")
+        val tamperedZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write(badManifest.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write(dataText.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertTrue(BackupService.parseBackupBytes(tamperedZip).isFailure)
+
+        // محافظت ضد ZipSlip
+        assertFalse(BackupService.isSafeZipEntryName("../../etc/passwd"))
+        assertFalse(BackupService.isSafeZipEntryName("/abs/path.json"))
+        val zipSlipBytes = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("../../evil.txt"))
+                zos.write("bad".toByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertTrue(BackupService.parseBackupBytes(zipSlipBytes).isFailure)
+    }
+}

@@ -1,0 +1,273 @@
+package com.example
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.ParrotDatabase
+import com.example.data.db.ParrotRepository
+import com.example.data.model.*
+import com.example.notifications.NotificationService
+import com.example.notifications.ReminderBootAndTimeReceiver
+import com.example.notifications.ReminderReceiver
+import com.example.util.JalaliUtils
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.util.Calendar
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ReminderFeatureTest {
+
+    private lateinit var context: Application
+    private lateinit var db: ParrotDatabase
+    private lateinit var repository: ParrotRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = ParrotDatabase.getInstance(context)
+        repository = ParrotRepository(db.parrotDao())
+        runBlocking {
+            db.parrotDao().wipeCompletions()
+            db.parrotDao().wipeCareLogs()
+            db.parrotDao().wipeReminders()
+            db.parrotDao().wipeBirds()
+        }
+    }
+
+    @After
+    fun tearDown() = runBlocking {
+        db.parrotDao().wipeCompletions()
+        db.parrotDao().wipeCareLogs()
+        db.parrotDao().wipeReminders()
+        db.parrotDao().wipeBirds()
+    }
+
+    private fun millisAt(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long {
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, day)
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    @Test
+    fun computeNextTriggerHandlesNoneDailyWeeklyAndMonthlyClamping() {
+        val now = millisAt(2026, 9, 22, 10, 0) // ۳۱ شهریور ۱۴۰۵ (سه‌شنبه = اندیس ۳)
+
+        // بدون تکرار: آینده و گذشته
+        val futureOnce = Reminder(
+            id = "r_none_future",
+            kind = ReminderKind.VET,
+            title = "ویزیت",
+            time = "11:30",
+            startDate = "2026-09-22",
+            repeat = RepeatType.NONE
+        )
+        assertEquals(
+            millisAt(2026, 9, 22, 11, 30),
+            NotificationService.computeNextTriggerMillis(futureOnce, now)
+        )
+        val pastOnce = futureOnce.copy(time = "08:00")
+        assertNull(NotificationService.computeNextTriggerMillis(pastOnce, now))
+
+        // روزانه: اگر ساعت گذشته باشد به فردا می‌رود
+        val dailyPassed = Reminder(
+            id = "r_daily",
+            kind = ReminderKind.FEED,
+            title = "غذا",
+            time = "09:15",
+            startDate = "2026-09-20",
+            repeat = RepeatType.DAILY
+        )
+        assertEquals(
+            millisAt(2026, 9, 23, 9, 15),
+            NotificationService.computeNextTriggerMillis(dailyPassed, now)
+        )
+
+        // هفتگی: بر پایه شنبه=۰ (چهارشنبه = اندیس ۴ -> 2026-09-23)
+        val weekly = Reminder(
+            id = "r_weekly",
+            kind = ReminderKind.CAGE,
+            title = "نظافت قفس",
+            time = "18:00",
+            startDate = "2026-09-19",
+            repeat = RepeatType.WEEKLY,
+            weekdays = listOf(4) // چهارشنبه
+        )
+        assertEquals(
+            millisAt(2026, 9, 23, 18, 0),
+            NotificationService.computeNextTriggerMillis(weekly, now)
+        )
+
+        // ماهانه شمسی: روز ۳۱ شهریور ۱۴۰۵ در مهر (۳۰ روزه) به ۳۰ مهر ۱۴۰۵ (2026-10-22) نگاشت می‌شود
+        val monthly31 = Reminder(
+            id = "r_monthly",
+            kind = ReminderKind.NAILS,
+            title = "اصلاح ناخن",
+            time = "09:00",
+            startDate = "2026-09-22", // 1405-06-31
+            repeat = RepeatType.MONTHLY
+        )
+        val expectedMehr30Iso = JalaliUtils.jalaliToISO(1405, 7, 30)
+        val nextMonthlyMs = NotificationService.computeNextTriggerMillis(monthly31, now)
+        assertNotNull(nextMonthlyMs)
+        assertEquals(expectedMehr30Iso, NotificationService.isoDateForMillis(nextMonthlyMs!!))
+    }
+
+    @Test
+    fun showNotificationAttachesDoneAndSnoozeActionsWithPositiveIds() {
+        val shadowApp = Shadows.shadowOf(context)
+        shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val notifId = NotificationService.notificationIdFor("rem_abc")
+        assertTrue(notifId > 0)
+
+        NotificationService.showNotification(
+            context = context,
+            id = notifId,
+            reminderId = "rem_abc",
+            occurrenceDate = "2026-09-22",
+            title = "تعویض آب تازه",
+            body = "یادآور آب در طوطی‌یار"
+        )
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val posted = Shadows.shadowOf(nm).allNotifications
+        assertEquals(1, posted.size)
+        val actions = posted.first().actions
+        assertEquals(2, actions.size)
+        assertEquals("انجام شد", actions[0].title.toString())
+        assertEquals("۱۰ دقیقه بعد", actions[1].title.toString())
+    }
+
+    @Test
+    fun receiverHandlesFireDoneAndSnoozeWithRoomPersistenceAndReschedule() = runBlocking {
+        val shadowApp = Shadows.shadowOf(context)
+        shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val bird = Bird(id = "bird_r1", name = "پسته", speciesId = "cockatiel")
+        val reminder = Reminder(
+            id = "rem_feed_1",
+            birdId = "bird_r1",
+            kind = ReminderKind.FEED,
+            title = "تغذیه صبح",
+            time = "08:30",
+            startDate = "2026-01-01",
+            repeat = RepeatType.DAILY,
+            active = true
+        )
+        repository.upsertBird(bird)
+        repository.upsertReminder(reminder)
+
+        val receiver = ReminderReceiver()
+        val occDate = JalaliUtils.todayISO()
+
+        // ۱) اجرای اعلان اصلی: نوتیفیکیشن نمایش داده و نوبت بعدی در AlarmManager زمان‌بندی می‌شود
+        receiver.handleIntent(
+            context,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = NotificationService.ACTION_FIRE_REMINDER
+                putExtra(NotificationService.EXTRA_REMINDER_ID, reminder.id)
+                putExtra(NotificationService.EXTRA_OCCURRENCE_DATE, occDate)
+                putExtra(NotificationService.EXTRA_TITLE, reminder.title)
+                putExtra(NotificationService.EXTRA_BODY, "یادآور غذا")
+                putExtra(NotificationService.EXTRA_NOTIF_ID, NotificationService.notificationIdFor(reminder.id))
+            }
+        )
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarm = Shadows.shadowOf(alarmManager)
+        assertTrue(shadowAlarm.scheduledAlarms.isNotEmpty())
+
+        // ۲) تعویق ۱۰ دقیقه‌ای: وضعیت SNOOZED و آلارم تعویق ثبت می‌شود
+        receiver.handleIntent(
+            context,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = NotificationService.ACTION_SNOOZE_10
+                putExtra(NotificationService.EXTRA_REMINDER_ID, reminder.id)
+                putExtra(NotificationService.EXTRA_OCCURRENCE_DATE, occDate)
+                putExtra(NotificationService.EXTRA_TITLE, reminder.title)
+                putExtra(NotificationService.EXTRA_BODY, "یادآور غذا")
+                putExtra(NotificationService.EXTRA_NOTIF_ID, NotificationService.notificationIdFor(reminder.id))
+            }
+        )
+        val snoozed = repository.getAllCompletionsOnce().single()
+        assertEquals(CompletionStatus.SNOOZED, snoozed.status)
+        assertNotNull(snoozed.snoozeUntil)
+
+        // ۳) انجام شد: وضعیت DONE و لاگ خودکار مراقبت روزانه FED ثبت می‌شود
+        receiver.handleIntent(
+            context,
+            Intent(context, ReminderReceiver::class.java).apply {
+                action = NotificationService.ACTION_MARK_DONE
+                putExtra(NotificationService.EXTRA_REMINDER_ID, reminder.id)
+                putExtra(NotificationService.EXTRA_OCCURRENCE_DATE, occDate)
+                putExtra(NotificationService.EXTRA_TITLE, reminder.title)
+                putExtra(NotificationService.EXTRA_NOTIF_ID, NotificationService.notificationIdFor(reminder.id))
+            }
+        )
+        val completed = repository.getAllCompletionsOnce().single()
+        assertEquals(CompletionStatus.DONE, completed.status)
+        val logs = repository.getAllCareLogsOnce()
+        assertEquals(1, logs.size)
+        assertEquals(CareType.FED, logs.single().type)
+        assertEquals("bird_r1", logs.single().birdId)
+    }
+
+    @Test
+    fun bootReceiverReschedulesOnlyActiveReminders() = runBlocking {
+        val bird = Bird(id = "bird_b1", name = "آبی", speciesId = "budgie")
+        repository.upsertBird(bird)
+        repository.upsertReminder(
+            Reminder(
+                id = "rem_active",
+                birdId = "bird_b1",
+                kind = ReminderKind.WATER,
+                title = "آب تازه",
+                time = "09:00",
+                startDate = "2026-01-01",
+                repeat = RepeatType.DAILY,
+                active = true
+            )
+        )
+        repository.upsertReminder(
+            Reminder(
+                id = "rem_inactive",
+                birdId = "bird_b1",
+                kind = ReminderKind.CAGE,
+                title = "قفس",
+                time = "17:00",
+                startDate = "2026-01-01",
+                repeat = RepeatType.DAILY,
+                active = false
+            )
+        )
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarm = Shadows.shadowOf(alarmManager)
+        shadowAlarm.scheduledAlarms.clear()
+
+        ReminderBootAndTimeReceiver().rescheduleAllFromStorage(
+            appContext = context,
+            nowMillis = millisAt(2026, 9, 22, 8, 0)
+        )
+
+        assertEquals(1, shadowAlarm.scheduledAlarms.size)
+    }
+}

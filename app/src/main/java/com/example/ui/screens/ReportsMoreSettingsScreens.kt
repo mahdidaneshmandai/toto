@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.billing.BillingUiState
 import com.example.data.model.DarkModePref
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.PremiumService
@@ -55,19 +60,19 @@ fun ReportsScreen(
     }
     val bird = state.birds.firstOrNull { it.id == chosenBirdId } ?: state.birds.firstOrNull()
 
-    var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 try {
-                    val json = viewModel.buildBackupJson()
+                    val zipBytes = viewModel.buildBackupZipBytes()
                     context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.write(zipBytes)
                     }
-                    viewModel.showToast("فایل پشتیبان با موفقیت ذخیره شد.")
+                    viewModel.showToast("فایل پشتیبان ZIP با موفقیت ذخیره شد.")
                 } catch (_: Exception) {
                     viewModel.showToast("خطا در ذخیره فایل پشتیبان.")
                 }
@@ -80,9 +85,9 @@ fun ReportsScreen(
     ) { uri ->
         if (uri != null) {
             try {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                if (!text.isNullOrBlank()) {
-                    pendingRestoreJson = text
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    pendingRestoreBytes = bytes
                 } else {
                     viewModel.showToast("فایل انتخاب‌شده خالی است.")
                 }
@@ -152,9 +157,9 @@ fun ReportsScreen(
 
                 HorizontalDivider()
 
-                Text("پشتیبان‌گیری آفلاین (JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("پشتیبان‌گیری آفلاین (ZIP / JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "تمامی پروفایل‌ها، وزن‌ها، یادآورها و سوابق پزشکی را به صورت فایل JSON روی گوشی ذخیره و بازیابی کنید.",
+                    text = "تمامی پروفایل‌ها، عکس‌ها، وزن‌ها، یادآورها و سوابق پزشکی به‌صورت بسته فشرده ZIP دارای تایید سلامت فایل ذخیره و بازیابی می‌شوند (فایل‌های JSON قدیمی هم پشتیبانی می‌شوند).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -163,7 +168,7 @@ fun ReportsScreen(
                     OutlinedButton(
                         onClick = {
                             val dateStamp = JalaliUtils.todayISO().replace("-", "")
-                            exportLauncher.launch("parrotyar-backup-$dateStamp.json")
+                            exportLauncher.launch("parrotyar-backup-$dateStamp.zip")
                         },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("export_backup_btn")
                     ) {
@@ -172,7 +177,7 @@ fun ReportsScreen(
                         Text("خروجی پشتیبان")
                     }
                     OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        onClick = { importLauncher.launch(arrayOf("application/zip", "application/json", "*/*")) },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("import_backup_btn")
                     ) {
                         Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -186,17 +191,17 @@ fun ReportsScreen(
         VetDisclaimerBanner()
     }
 
-    pendingRestoreJson?.let { json ->
+    pendingRestoreBytes?.let { bytes ->
         ConfirmActionDialog(
             title = "جایگزینی کل داده‌ها",
             message = "با بازیابی این فایل، تمام اطلاعات فعلی جایگزین کل داده‌های فایل پشتیبان می‌شود. ادامه می‌دهید؟",
             confirmLabel = "بله، بازیابی شود",
             isDestructive = true,
             onConfirm = {
-                viewModel.restoreFromJson(json)
-                pendingRestoreJson = null
+                viewModel.restoreFromBackupBytes(bytes)
+                pendingRestoreBytes = null
             },
-            onDismiss = { pendingRestoreJson = null }
+            onDismiss = { pendingRestoreBytes = null }
         )
     }
 }
@@ -292,13 +297,30 @@ private fun MoreRowItem(
     }
 }
 
-// صفحه ارتقا به نسخه ویژه (یکبار پرداخت)
+private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.findComponentActivity()
+    else -> null
+}
+
+// صفحه ارتقا به نسخه ویژه (پرداخت یک‌باره کافه‌بازار با Poolakey و بازیابی خرید)
 @Composable
 fun PremiumScreen(
     isPremium: Boolean,
-    onPurchaseClick: () -> Unit,
+    billingState: BillingUiState,
+    onAppear: () -> Unit,
+    onPurchaseClick: (ActivityResultRegistry?) -> Unit,
+    onRestoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val activityRegistry = remember(context) { context.findComponentActivity()?.activityResultRegistry }
+    val priceText = billingState.dynamicPriceText ?: PremiumService.PREMIUM_PRICE_TEXT
+
+    LaunchedEffect(Unit) {
+        onAppear()
+    }
+
     val benefits = listOf(
         "ثبت نامحدود پروفایل طوطی‌ها",
         "یادآورهای نامحدود و نوبت‌دهی هوشمند",
@@ -306,7 +328,7 @@ fun PremiumScreen(
         "باز شدن کامل فهرست ۸۵+ خوراکی مجاز و سمی",
         "نمودار وزن نامحدود (۱ سال و تمام تاریخچه)",
         "تولید گزارش PDF آماده چاپ A4 برای دامپزشک",
-        "خروجی و بازیابی کامل فایل پشتیبان JSON",
+        "خروجی و بازیابی کامل فایل پشتیبان",
         "مدیریت سوابق تولیدمثل و تخم‌گذاری"
     )
 
@@ -328,10 +350,10 @@ fun PremiumScreen(
                 Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
                 Spacer(Modifier.height(8.dp))
                 Text("طوطی‌یار ویژه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("یک‌بار پرداخت همیشگی، بدون تمدید ماهانه", style = MaterialTheme.typography.bodyMedium)
+                Text("یک‌بار پرداخت همیشگی از طریق کافه‌بازار، بدون تمدید ماهانه", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = PremiumService.PREMIUM_PRICE_TEXT,
+                    text = priceText,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -351,6 +373,20 @@ fun PremiumScreen(
             }
         }
 
+        if (!billingState.statusMessageFa.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = billingState.statusMessageFa,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
         if (isPremium) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -367,10 +403,30 @@ fun PremiumScreen(
             }
         } else {
             Button(
-                onClick = onPurchaseClick,
+                onClick = { onPurchaseClick(activityRegistry) },
+                enabled = !billingState.isBusy,
                 modifier = Modifier.fillMaxWidth().height(54.dp).testTag("purchase_premium_btn")
             ) {
-                Text("خرید نسخه ویژه (${PremiumService.PREMIUM_PRICE_TEXT})")
+                if (billingState.isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("در حال اتصال به کافه‌بازار...")
+                } else {
+                    Text("خرید نسخه ویژه ($priceText)")
+                }
+            }
+            OutlinedButton(
+                onClick = onRestoreClick,
+                enabled = !billingState.isBusy,
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("restore_purchase_btn")
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("بازیابی خرید قبلی از کافه‌بازار")
             }
         }
     }
@@ -383,6 +439,7 @@ fun SettingsScreen(
     state: ParrotUiState,
     viewModel: AppViewModel,
     onOpenReports: () -> Unit,
+    onOpenBatteryGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -448,6 +505,14 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = onOpenBatteryGuide,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings_battery_guide_btn")
+                ) {
+                    Icon(Icons.Default.BatteryAlert, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("راهنمای تنظیمات باتری (شیائومی، سامسونگ، هواوی...)")
+                }
             }
         }
 

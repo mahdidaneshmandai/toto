@@ -19,7 +19,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ai.configureAppCheck
 import com.example.security.IntegrityReport
 import com.example.security.IntegrityStatus
 import com.example.security.StoreLicenseVerifier
@@ -27,12 +26,10 @@ import com.example.ui.navigation.ParrotYarAppNavigation
 import com.example.ui.theme.ParrotYarTheme
 import com.example.ui.viewmodel.AppViewModel
 
-// اکتیویتی اصلی برنامه طوطی‌یار با پشتیبانی از Edge-to-Edge، App Check، بررسی اصالت انتشار و بازیابی خطا
+// اکتیویتی اصلی برنامه طوطی‌یار با پشتیبانی از Edge-to-Edge، بررسی اصالت انتشار و بازیابی خطا
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // گام ۱: پیکربندی App Check با Intent ورودی پیش از رندر UI و ویومدل‌ها
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val viewModel: AppViewModel = viewModel()

@@ -1,84 +1,62 @@
 package com.example
 
 import android.content.Context
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
-import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.sqlite.db.SupportSQLiteOpenHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
-import com.example.ai.MagazineArticle
+import com.example.ai.MAGAZINE_BASE_URL
+import com.example.ai.MagazineHttpResponse
+import com.example.ai.MagazineHttpTransport
 import com.example.ai.MagazineUiState
+import com.example.ai.ParrotMagazineService
 import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
-import com.example.ui.screens.MagazineArticleDetailScreen
-import com.example.ui.screens.MagazineScreen
-import com.example.ui.theme.ParrotYarTheme
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class MagazineFeatureTest {
 
-    @get:Rule
-    val composeRule = createComposeRule()
-
-    private lateinit var context: Context
     private lateinit var db: ParrotDatabase
     private lateinit var repository: ParrotRepository
 
-    private val sampleArticles = listOf(
-        MagazineArticle(
-            id = "art_1",
-            titleFa = "نقش ویتامین A در سلامت تنفسی طوطی‌ها",
-            categoryFa = "تغذیه علمی",
-            sourceName = "LafeberVet",
-            sourceDomain = "lafeber.com",
-            sourceUrl = "https://lafeber.com/vet/vitamin-a",
-            readMinutes = 4,
-            summaryFa = "سبزیجات نارنجی و سبز تیره منبع طبیعی بتاکاروتن برای طوطی‌سانان هستند.",
-            bodyParagraphs = listOf(
-                "کمبود ویتامین A یکی از مشکلات رایج در طوطی‌های تغذیه‌شده با دانه خالص است.",
-                "افزودن فلفل دلمه‌ای قرمز و هویج بخارپز به رژیم روزانه کمک زیادی می‌کند."
-            ),
-            keyTakeawayFa = "سبزیجات تازه نارنجی را روزانه در جیره قرار دهید.",
-            publishedDateISO = "2026-11-28"
-        ),
-        MagazineArticle(
-            id = "art_2",
-            titleFa = "غنی‌سازی محیط و اسباب‌بازی‌های جویدنی ایمن",
-            categoryFa = "غنی‌سازی محیط",
-            sourceName = "World Parrot Trust",
-            sourceDomain = "parrots.org",
-            sourceUrl = "https://parrots.org/enrichment",
-            readMinutes = 5,
-            summaryFa = "جستجو برای غذا در قفس باعث کاهش پرکنی و افزایش نشاط طوطی می‌شود.",
-            bodyParagraphs = listOf("طوطی‌ها در طبیعت ساعت‌ها صرف یافتن غذا می‌کنند."),
-            keyTakeawayFa = "اسباب‌بازی‌ها را هفته‌ای یک بار جابه‌جا کنید.",
-            publishedDateISO = "2026-11-28"
-        )
-    )
+    private val sampleValidJson = """
+        {
+          "ok": true,
+          "dateISO": "2026-11-29",
+          "generatedAt": "2026-11-29T03:00:00Z",
+          "extraUnknownServerField": "ignored",
+          "articles": [
+            {
+              "id": "art-1",
+              "titleFa": "اصول تغذیه پلت و سبزیجات در عروس هلندی",
+              "categoryFa": "تغذیه علمی",
+              "sourceName": "World Parrot Trust",
+              "sourceDomain": "parrots.org",
+              "sourceUrl": "https://www.parrots.org/care/diet",
+              "originalTitle": "Pellet and Fresh Vegetable Diet",
+              "readMinutes": 4,
+              "summaryFa": "ترکیب متعادل پلت و سبزیجات تازه خطر کبد چرب را کاهش می‌دهد.",
+              "bodyParagraphs": ["پاراگراف اول مقاله علمی.", "پاراگراف دوم مقاله علمی."],
+              "keyTakeawayFa": "روزانه سبزیجات برگ‌سبز تازه در اختیار پرنده بگذارید.",
+              "unknownNested": {"foo": 123}
+            }
+          ]
+        }
+    """.trimIndent()
 
     @Before
     fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
+        val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ParrotDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -91,162 +69,236 @@ class MagazineFeatureTest {
     }
 
     @Test
-    fun migration2To3CreatesMagazineTablesWithoutDataLoss() {
-        val dbName = "mag_migration_${System.nanoTime()}.db"
-        val callback = object : SupportSQLiteOpenHelper.Callback(2) {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS `birds` (" +
-                        "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `speciesId` TEXT NOT NULL, " +
-                        "`gender` TEXT NOT NULL, `birthday` TEXT, `adoptionDate` TEXT, `photo` TEXT, " +
-                        "`cageNote` TEXT, `notes` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
-                )
-                db.execSQL(
-                    "INSERT INTO `birds` (`id`, `name`, `speciesId`, `gender`, `createdAt`) " +
-                        "VALUES ('b1', 'کیوی', 'cockatiel', 'MALE', 1000)"
-                )
-            }
-            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-        }
-        val helper = FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(context)
-                .name(dbName)
-                .callback(callback)
-                .build()
+    fun buildRequestUrlEncodesOptionalParamsAndNeverContainsRefresh() {
+        val service = ParrotMagazineService(repository = repository)
+        val url = service.buildRequestUrl(
+            dateISO = "2026-11-29",
+            topicHintFa = "تغذیه علمی",
+            speciesFocusFa = "عروس هلندی"
         )
-        val rawDb = helper.writableDatabase
-        ParrotDatabase.MIGRATION_2_3.migrate(rawDb)
+        assertTrue(url.startsWith("$MAGAZINE_BASE_URL/daily?date=2026-11-29"))
+        assertTrue(url.contains("&topic="))
+        assertTrue(url.contains("&species="))
+        assertFalse("URL must never contain refresh parameter", url.contains("refresh"))
+    }
 
-        rawDb.query("SELECT name FROM birds WHERE id='b1'").use { c ->
-            assertTrue(c.moveToFirst())
-            assertEquals("کیوی", c.getString(0))
-        }
-        rawDb.execSQL(
-            "INSERT INTO `magazine_editions` (`dateISO`, `articlesJson`, `fetchedAt`) " +
-                "VALUES ('2026-11-28', '{\"articles\":[]}', 2000)"
+    @Test
+    fun fetch200SavesToRoomAndIgnoresUnknownFields() = runTest {
+        val capturedUrls = mutableListOf<String>()
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { url, _ ->
+                capturedUrls.add(url)
+                MagazineHttpResponse(
+                    statusCode = 200,
+                    body = sampleValidJson,
+                    headers = mapOf("X-Cache" to "MISS")
+                )
+            },
+            todayIsoProvider = { "2026-11-29" }
         )
-        rawDb.execSQL(
-            "INSERT INTO `magazine_read_articles` (`articleId`, `readAt`) VALUES ('art_1', 2000)"
+
+        val state = service.fetchDailyMagazine(
+            speciesFocusFa = "عروس هلندی",
+            topicHintFa = "تغذیه علمی",
+            forceRefresh = true
         )
-        rawDb.close()
-        helper.close()
-        context.deleteDatabase(dbName)
+
+        assertEquals(1, capturedUrls.size)
+        assertFalse(capturedUrls.first().contains("refresh"))
+        assertTrue(state is MagazineUiState.Success)
+        val success = state as MagazineUiState.Success
+        assertEquals("2026-11-29", success.dateISO)
+        assertFalse(success.isStale)
+        assertFalse(success.fromCache)
+        assertEquals(1, success.articles.size)
+        assertEquals("World Parrot Trust", success.articles.first().sourceName)
+
+        // کش Room باید ذخیره شده باشد
+        val cached = service.getCachedEdition("تغذیه علمی")
+        assertNotNull(cached)
+        assertEquals("2026-11-29", cached?.first)
+        assertEquals(1, cached?.second?.size)
     }
 
     @Test
-    fun repositoryStoresArchiveEditionsBookmarksAndReadState() = runTest {
-        repository.saveMagazineEdition("2026-11-28", sampleArticles)
-        val editions = repository.magazineEditionsFlow.first()
-        assertEquals(1, editions.size)
-        assertEquals(2, editions.first().articles.size)
-
-        repository.setMagazineBookmark(sampleArticles.first(), bookmarked = true)
-        assertEquals(1, repository.magazineBookmarksFlow.first().size)
-
-        repository.markArticleRead("art_1")
-        assertTrue("art_1" in repository.readArticleIdsFlow.first())
-
-        repository.setMagazineBookmark(sampleArticles.first(), bookmarked = false)
-        assertTrue(repository.magazineBookmarksFlow.first().isEmpty())
-    }
-
-    @Test
-    fun magazineListFiltersLocallyAndShowsStaleAndSlimError() {
-        var refreshCalls = 0
-        composeRule.setContent {
-            ParrotYarTheme {
-                MagazineScreen(
-                    magazineState = MagazineUiState.Error(
-                        message = "HTTP 503 timeout",
-                        cachedArticles = sampleArticles,
-                        cachedDateISO = "2026-11-28"
-                    ),
-                    bookmarkedArticles = listOf(sampleArticles[1]),
-                    readArticleIds = setOf("art_1"),
-                    archivedEditions = emptyList(),
-                    selectedArchiveDateISO = null,
-                    archiveSheetRequestTick = 0,
-                    onRefreshToday = { refreshCalls++ },
-                    onOpenArticle = {},
-                    onToggleBookmark = {},
-                    onSelectArchiveEdition = {}
+    fun staleHeaderMarksEditionAsStaleAndPreservesDate() = runTest {
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                MagazineHttpResponse(
+                    statusCode = 200,
+                    body = sampleValidJson.replace("2026-11-29", "2026-11-28"),
+                    headers = mapOf("x-cache" to "STALE")
                 )
-            }
-        }
+            },
+            todayIsoProvider = { "2026-11-29" }
+        )
 
-        // بنر خطای باریک بدون کلمه timeout یا کد عددی نمایش داده می‌شود و کش زیر آن باقی است
-        composeRule.onNodeWithTag("magazine_error_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("امکان دریافت شماره جدید در این لحظه وجود ندارد").assertIsDisplayed()
-        composeRule.onNodeWithText(sampleArticles[0].titleFa).assertIsDisplayed()
-        composeRule.onNodeWithTag("magazine_list")
-            .performScrollToNode(hasText(sampleArticles[1].titleFa))
-        composeRule.onNodeWithText(sampleArticles[1].titleFa).assertIsDisplayed()
-
-        // اسکرول به بالای لیست و فیلتر محلی بدون ارسال درخواست شبکه
-        composeRule.onNodeWithTag("magazine_list")
-            .performScrollToNode(hasTestTag("magazine_filter_row"))
-        composeRule.onNodeWithTag("magazine_filter_row")
-            .performScrollToNode(hasTestTag("filter_chip_BEHAVIOR"))
-        composeRule.onNodeWithTag("filter_chip_BEHAVIOR").performClick()
-        composeRule.onNodeWithText("در این دسته‌بندی مطلبی در شماره‌ی امروز نیست").assertIsDisplayed()
-        assertEquals(0, refreshCalls)
-
-        composeRule.onNodeWithTag("magazine_filter_row")
-            .performScrollToNode(hasTestTag("filter_chip_BOOKMARKS"))
-        composeRule.onNodeWithTag("filter_chip_BOOKMARKS").performClick()
-        composeRule.onNodeWithText(sampleArticles[1].titleFa).assertIsDisplayed()
-        assertEquals(0, refreshCalls)
+        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertTrue(state is MagazineUiState.Success)
+        val success = state as MagazineUiState.Success
+        assertTrue(success.isStale)
+        assertEquals("2026-11-28", success.dateISO)
     }
 
     @Test
-    fun magazineStaleChipAndArticleDetailRenderCorrectly() {
-        composeRule.setContent {
-            ParrotYarTheme {
-                MagazineScreen(
-                    magazineState = MagazineUiState.Success(
-                        articles = sampleArticles,
-                        dateISO = "2026-11-28",
-                        fromCache = false,
-                        fromOnlineFeed = true,
-                        isStale = true
-                    ),
-                    bookmarkedArticles = emptyList(),
-                    readArticleIds = emptySet(),
-                    archivedEditions = emptyList(),
-                    selectedArchiveDateISO = null,
-                    archiveSheetRequestTick = 0,
-                    onRefreshToday = {},
-                    onOpenArticle = {},
-                    onToggleBookmark = {},
-                    onSelectArchiveEdition = {}
+    fun status503HonorsRetryAfterAndShowsEmptyOrCachedState() = runTest {
+        var currentNow = 1_000_000L
+        var calls = 0
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                calls++
+                MagazineHttpResponse(
+                    statusCode = 503,
+                    body = """{"ok":false,"error":"مجله امروز در حال آماده‌سازی است."}""",
+                    headers = mapOf("Retry-After" to "120")
                 )
-            }
-        }
+            },
+            nowMs = { currentNow },
+            todayIsoProvider = { "2026-11-29" },
+            delayFn = { }
+        )
 
-        composeRule.onNodeWithText("آخرین شماره‌ی موجود").assertIsDisplayed()
-        composeRule.onNodeWithTag("magazine_featured_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("magazine_compact_card").assertIsDisplayed()
+        val first = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(1, calls)
+        assertTrue(first is MagazineUiState.Empty)
+        assertEquals("مجله در حال آماده‌سازی است", (first as MagazineUiState.Empty).message)
+
+        // قبل از پایان Retry-After نباید درخواست شبکه ارسال شود
+        currentNow += 30_000L
+        val second = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(1, calls)
+        assertTrue(second is MagazineUiState.Empty)
+
+        // بعد از پایان Retry-After دوباره درخواست ارسال می‌شود
+        currentNow += 100_000L
+        service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(2, calls)
     }
 
     @Test
-    fun articleDetailScreenShowsBodyTakeawayAndDisclaimer() {
-        composeRule.setContent {
-            ParrotYarTheme {
-                MagazineArticleDetailScreen(
-                    article = sampleArticles[0],
-                    isBookmarked = true,
-                    onToggleBookmark = {},
-                    onBack = {}
+    fun status429ShowsPersianErrorAndBlocksRetryUntilRetryAfter() = runTest {
+        var currentNow = 2_000_000L
+        var calls = 0
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                calls++
+                MagazineHttpResponse(
+                    statusCode = 429,
+                    body = """{"ok":false,"error":"تعداد درخواست شما زیاد بوده است؛ لطفاً یک دقیقه صبر کنید."}""",
+                    headers = mapOf("Retry-After" to "60")
                 )
-            }
-        }
+            },
+            nowMs = { currentNow },
+            todayIsoProvider = { "2026-11-29" },
+            delayFn = { }
+        )
 
-        composeRule.onNodeWithTag("magazine_article_detail").assertIsDisplayed()
-        composeRule.onNodeWithText(sampleArticles[0].titleFa).assertIsDisplayed()
-        composeRule.onNodeWithText(sampleArticles[0].bodyParagraphs[0]).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(sampleArticles[0].keyTakeawayFa).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("این مطلب بازنویسی و خلاصه‌ی فارسی است و جایگزین مشورت دامپزشک نیست.")
-            .performScrollTo()
-            .assertIsDisplayed()
+        val first = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertTrue(first is MagazineUiState.Error)
+        assertEquals(
+            "تعداد درخواست شما زیاد بوده است؛ لطفاً یک دقیقه صبر کنید.",
+            (first as MagazineUiState.Error).message
+        )
+        assertEquals(1, calls)
+
+        // قبل از اتمام 60 ثانیه، فراخوانی شبکه متوقف می‌ماند
+        currentNow += 20_000L
+        val second = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(1, calls)
+        assertTrue(second is MagazineUiState.Error)
+
+        // پس از 60 ثانیه اجازه تلاش مجدد داده می‌شود
+        currentNow += 45_000L
+        service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun networkTimeoutRetriesOnceAfter2sAndFallsBackToRoomCache() = runTest {
+        // ابتدا یک شماره معتبر را در Room ذخیره می‌کنیم
+        repository.saveMagazineCache(
+            cacheKey = "default",
+            dateISO = "2026-11-28",
+            jsonPayload = sampleValidJson.replace("2026-11-29", "2026-11-28"),
+            updatedAt = 500_000L
+        )
+
+        var calls = 0
+        val delays = mutableListOf<Long>()
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                calls++
+                // شبیه‌سازی خطای شبکه در هر دو تلاش
+                throw IOException("Network unreachable")
+            },
+            todayIsoProvider = { "2026-11-29" },
+            delayFn = { ms -> delays.add(ms) }
+        )
+
+        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals("Should attempt once and retry once", 2, calls)
+        assertEquals(listOf(2_000L), delays)
+        assertTrue(state is MagazineUiState.Success)
+        val success = state as MagazineUiState.Success
+        assertTrue(success.fromCache)
+        assertTrue(success.isStale)
+        assertEquals("2026-11-28", success.dateISO)
+        assertEquals(1, success.articles.size)
+    }
+
+    @Test
+    fun timeoutWithNoCacheShowsFriendlyMessageWithoutRawTerms() = runTest {
+        var calls = 0
+        val delays = mutableListOf<Long>()
+        val service = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, timeoutMs ->
+                calls++
+                assertEquals(20_000L, timeoutMs)
+                // شبیه‌سازی زمان‌بری بیشتر از ۲۰ ثانیه
+                delay(timeoutMs + 5_000L)
+                MagazineHttpResponse(200, sampleValidJson)
+            },
+            todayIsoProvider = { "2026-11-29" },
+            delayFn = { ms -> delays.add(ms) }
+        )
+
+        val state = service.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertEquals(2, calls)
+        assertEquals(listOf(2_000L), delays)
+        assertTrue(state is MagazineUiState.Error)
+        val msg = (state as MagazineUiState.Error).message.lowercase()
+        assertFalse(msg.contains("timeout"))
+        assertFalse(msg.contains("exception"))
+    }
+
+    @Test
+    fun malformedJsonAndZeroArticlesShowEmptyOrFallbackCleanly() = runTest {
+        val malformedService = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                MagazineHttpResponse(200, "{not-valid-json")
+            },
+            todayIsoProvider = { "2026-11-29" }
+        )
+        val malformedState = malformedService.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertTrue(malformedState is MagazineUiState.Empty)
+        assertEquals("مجله در حال آماده‌سازی است", (malformedState as MagazineUiState.Empty).message)
+
+        val emptyArticlesService = ParrotMagazineService(
+            repository = repository,
+            transport = MagazineHttpTransport { _, _ ->
+                MagazineHttpResponse(200, """{"ok":true,"dateISO":"2026-11-29","articles":[]}""")
+            },
+            todayIsoProvider = { "2026-11-29" }
+        )
+        val emptyState = emptyArticlesService.fetchDailyMagazine(speciesFocusFa = null, forceRefresh = true)
+        assertTrue(emptyState is MagazineUiState.Empty)
+        assertEquals("مجله در حال آماده‌سازی است", (emptyState as MagazineUiState.Empty).message)
     }
 }

@@ -32,7 +32,7 @@ object ToxicHouseholdData {
             titleFa = "فلزات سمی (سرب، روی و مس)",
             severity = FoodStatus.TOXIC,
             description = "جویدن میله‌های زنگ‌زده، زنجیرهای گالوانیزه، وزنه‌های پرده، رنگ‌های قدیمی یا لحیم باعث مسمومیت شدید عصبی و تشنج می‌شود.",
-            prevention = "فقط از قفس و قفل‌های استیل ضدزنگ (Stainless Steel) یا برنجی استاندارد استفاده کنید."
+            prevention = "فقط از قفس و قفل‌های استیل ضدزنگ (Stainless Steel ۳۰۴ یا ۳۱۶) استفاده کنید."
         ),
         ToxicHazard(
             id = "house_plants",

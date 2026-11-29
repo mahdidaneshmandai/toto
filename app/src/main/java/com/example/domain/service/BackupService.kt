@@ -1,21 +1,169 @@
 package com.example.domain.service
 
+import android.util.Base64
 import com.example.data.db.DatabaseSnapshot
 import com.example.data.db.ParrotRepository
 import com.example.data.model.*
 import com.example.security.InputSanitizer
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
-// سرویس خروجی و بازیابی کامل نسخه پشتیبان به فرمت JSON استاندارد بدون نیاز به فضای ابری
+// سرویس خروجی و بازیابی ایمن نسخه پشتیبان (ZIP نسخه ۳ با Manifest و SHA-256 و عکس‌های جداگانه + سازگاری با JSON نسخه ۱ و ۲)
 object BackupService {
-    private const val BACKUP_VERSION = 2
-    private const val MAX_JSON_CHARS = 4 * 1024 * 1024
+    private const val LEGACY_JSON_VERSION = 2
+    private const val ZIP_BACKUP_VERSION = 3
+    private const val BACKUP_FORMAT = "parrotyar-backup"
+    private const val MAX_JSON_CHARS = 8 * 1024 * 1024
+    private const val MAX_ENTRY_BYTES = 6 * 1024 * 1024
+    private const val MAX_TOTAL_BYTES = 32 * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 500
+    private val SAFE_PHOTO_ENTRY_REGEX = Regex("^photos/[A-Za-z0-9_.-]{1,120}\\.(jpg|jpeg|png)$")
 
     suspend fun exportJson(repository: ParrotRepository): String {
         val snap = repository.getAllSnapshot()
+        return buildBackupJson(snap, version = LEGACY_JSON_VERSION, extractedPhotos = null)
+    }
+
+    suspend fun exportZipBytes(repository: ParrotRepository): ByteArray {
+        val snap = repository.getAllSnapshot()
+        val extractedPhotos = linkedMapOf<String, ByteArray>()
+        val dataJson = buildBackupJson(snap, version = ZIP_BACKUP_VERSION, extractedPhotos = extractedPhotos)
+        val dataBytes = dataJson.toByteArray(Charsets.UTF_8)
+        val sha256Hex = sha256Hex(dataBytes)
+
+        val manifest = JSONObject().apply {
+            put("format", BACKUP_FORMAT)
+            put("version", ZIP_BACKUP_VERSION)
+            put("app", "ParrotYar")
+            put("exportedAt", System.currentTimeMillis())
+            put("sha256", sha256Hex)
+            put("counts", JSONObject().apply {
+                put("birds", snap.birds.size)
+                put("weights", snap.weights.size)
+                put("careLogs", snap.careLogs.size)
+                put("reminders", snap.reminders.size)
+                put("reminderCompletions", snap.completions.size)
+                put("vetVisits", snap.vetVisits.size)
+                put("vetOrders", snap.vetOrders.size)
+                put("medications", snap.medications.size)
+                put("trainingSessions", snap.training.size)
+                put("vocabulary", snap.vocabulary.size)
+                put("breedingEvents", snap.breeding.size)
+                put("photos", extractedPhotos.size)
+            })
+        }
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("manifest.json"))
+            zos.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+
+            zos.putNextEntry(ZipEntry("data.json"))
+            zos.write(dataBytes)
+            zos.closeEntry()
+
+            extractedPhotos.forEach { (entryName, imgBytes) ->
+                zos.putNextEntry(ZipEntry(entryName))
+                zos.write(imgBytes)
+                zos.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
+    suspend fun exportZip(repository: ParrotRepository, outputStream: OutputStream) {
+        val bytes = exportZipBytes(repository)
+        outputStream.write(bytes)
+        outputStream.flush()
+    }
+
+    fun parseBackupStream(inputStream: InputStream): Result<DatabaseSnapshot> {
+        return runCatching {
+            val bytes = readBoundedBytes(inputStream, MAX_TOTAL_BYTES)
+            parseBackupBytes(bytes).getOrThrow()
+        }
+    }
+
+    fun parseBackupBytes(bytes: ByteArray): Result<DatabaseSnapshot> {
+        return runCatching {
+            require(bytes.isNotEmpty()) { "فایل پشتیبان خالی است." }
+            require(bytes.size <= MAX_TOTAL_BYTES) { "حجم فایل پشتیبان بیش از حد مجاز است." }
+            if (isZipArchive(bytes)) {
+                parseZipArchive(bytes).getOrThrow()
+            } else {
+                val jsonText = String(bytes, Charsets.UTF_8)
+                parseAndValidate(jsonText).getOrThrow()
+            }
+        }
+    }
+
+    private fun parseZipArchive(bytes: ByteArray): Result<DatabaseSnapshot> {
+        return runCatching {
+            var manifestBytes: ByteArray? = null
+            var dataJsonBytes: ByteArray? = null
+            val photos = mutableMapOf<String, ByteArray>()
+            var entryCount = 0
+            var totalBytesRead = 0L
+
+            ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    entryCount++
+                    require(entryCount <= MAX_ZIP_ENTRIES) { "تعداد فایل‌های داخل بسته پشتیبان غیرمجاز است." }
+                    if (entry.isDirectory) {
+                        zis.closeEntry()
+                        continue
+                    }
+                    val name = entry.name
+                    require(isSafeZipEntryName(name)) { "مسیر نامعتبر در فایل پشتیبان شناسایی شد." }
+
+                    val entryBytes = readBoundedBytes(zis, MAX_ENTRY_BYTES)
+                    totalBytesRead += entryBytes.size
+                    require(totalBytesRead <= MAX_TOTAL_BYTES) { "حجم کل محتوای بسته پشتیبان بیش از حد مجاز است." }
+
+                    when {
+                        name == "manifest.json" -> manifestBytes = entryBytes
+                        name == "data.json" -> dataJsonBytes = entryBytes
+                        SAFE_PHOTO_ENTRY_REGEX.matches(name) -> photos[name] = entryBytes
+                    }
+                    zis.closeEntry()
+                }
+            }
+
+            val mBytes = manifestBytes ?: throw IllegalArgumentException("فایل manifest.json در پشتیبان یافت نشد.")
+            val dBytes = dataJsonBytes ?: throw IllegalArgumentException("فایل data.json در پشتیبان یافت نشد.")
+
+            val manifest = JSONObject(String(mBytes, Charsets.UTF_8))
+            require(manifest.optString("format") == BACKUP_FORMAT) { "فرمت فایل پشتیبان معتبر نیست." }
+            val mVersion = manifest.optInt("version", -1)
+            require(mVersion == ZIP_BACKUP_VERSION) { "نسخه فایل پشتیبان ZIP پشتیبانی نمی‌شود." }
+
+            val expectedHash = manifest.optString("sha256", "").trim().lowercase()
+            val actualHash = sha256Hex(dBytes)
+            require(expectedHash.isNotEmpty() && expectedHash == actualHash) {
+                "بررسی سلامت فایل (SHA-256) ناموفق بود؛ فایل پشتیبان دستکاری یا خراب شده است."
+            }
+
+            parseAndValidate(String(dBytes, Charsets.UTF_8), photos).getOrThrow()
+        }
+    }
+
+    private fun buildBackupJson(
+        snap: DatabaseSnapshot,
+        version: Int,
+        extractedPhotos: MutableMap<String, ByteArray>?
+    ): String {
         val root = JSONObject()
-        root.put("version", BACKUP_VERSION)
+        root.put("version", version)
         root.put("app", "ParrotYar")
         root.put("exportedAt", System.currentTimeMillis())
 
@@ -29,7 +177,7 @@ object BackupService {
                     put("gender", b.gender.name)
                     putOpt("birthday", b.birthday)
                     putOpt("adoptionDate", b.adoptionDate)
-                    putOpt("photo", b.photo)
+                    writePhotoField(this, b.photo, "photos/bird_${safeIdForPath(b.id)}.jpg", extractedPhotos)
                     putOpt("cageNote", b.cageNote)
                     putOpt("notes", b.notes)
                     put("createdAt", b.createdAt)
@@ -56,7 +204,7 @@ object BackupService {
                     put("date", c.date)
                     put("type", c.type.name)
                     putOpt("note", c.note)
-                    putOpt("photo", c.photo)
+                    writePhotoField(this, c.photo, "photos/care_${safeIdForPath(c.id)}.jpg", extractedPhotos)
                     put("createdAt", c.createdAt)
                 })
             }
@@ -184,13 +332,16 @@ object BackupService {
         return root.toString(2)
     }
 
-    // اعتبارسنجی فایل پشتیبان (نسخه ۱ و ۲) و پاک‌سازی ورودی‌ها پیش از بازیابی
-    fun parseAndValidate(jsonText: String): Result<DatabaseSnapshot> {
+    // اعتبارسنجی فایل پشتیبان (نسخه ۱، ۲ و ۳) و پاک‌سازی ورودی‌ها و ارجاع‌های کلید خارجی پیش از بازیابی
+    fun parseAndValidate(
+        jsonText: String,
+        extractedPhotos: Map<String, ByteArray> = emptyMap()
+    ): Result<DatabaseSnapshot> {
         return runCatching {
             require(jsonText.length <= MAX_JSON_CHARS) { "حجم فایل پشتیبان بیش از حد مجاز است." }
             val root = JSONObject(jsonText)
             val version = root.optInt("version", -1)
-            require(version in 1..BACKUP_VERSION) { "نسخه فایل پشتیبان معتبر نیست." }
+            require(version in 1..ZIP_BACKUP_VERSION) { "نسخه فایل پشتیبان معتبر نیست." }
             val tables = root.optJSONObject("tables")
                 ?: throw IllegalArgumentException("ساختار فایل پشتیبان نادرست است.")
 
@@ -208,21 +359,24 @@ object BackupService {
                     gender = runCatching { Gender.valueOf(o.optString("gender")) }.getOrDefault(Gender.UNKNOWN),
                     birthday = o.optStringOrNull("birthday")?.takeIf { InputSanitizer.isValidIsoDate(it) },
                     adoptionDate = o.optStringOrNull("adoptionDate")?.takeIf { InputSanitizer.isValidIsoDate(it) },
-                    photo = o.optStringOrNull("photo"),
+                    photo = resolvePhotoField(o, extractedPhotos),
                     cageNote = o.optStringOrNull("cageNote")?.let { InputSanitizer.sanitizeMultiline(it, 300) },
                     notes = o.optStringOrNull("notes")?.let { InputSanitizer.sanitizeMultiline(it, 1000) },
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
                 )
             }
+            val validBirdIds = birds.map { it.id }.toSet()
 
             val weights = tables.optJSONArray("weights").toList { o ->
                 val grams = o.getDouble("grams")
                 val date = o.getString("date")
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "رکورد وزن به پرنده نامعتبر ارجاع دارد." }
                 require(grams in 1.0..3000.0) { "مقدار وزن نامعتبر در فایل پشتیبان." }
                 require(InputSanitizer.isValidIsoDate(date)) { "تاریخ نامعتبر در رکورد وزن." }
                 WeightEntry(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     grams = grams,
                     date = date,
                     note = o.optStringOrNull("note")?.let { InputSanitizer.sanitizeSingleLine(it, 240) },
@@ -232,14 +386,16 @@ object BackupService {
 
             val careLogs = tables.optJSONArray("careLogs").toList { o ->
                 val date = o.getString("date")
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "رکورد مراقبت به پرنده نامعتبر ارجاع دارد." }
                 require(InputSanitizer.isValidIsoDate(date)) { "تاریخ نامعتبر در ثبت روزانه." }
                 CareLog(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     date = date,
                     type = runCatching { CareType.valueOf(o.getString("type")) }.getOrDefault(CareType.FED),
                     note = o.optStringOrNull("note")?.let { InputSanitizer.sanitizeMultiline(it, 500) },
-                    photo = o.optStringOrNull("photo"),
+                    photo = resolvePhotoField(o, extractedPhotos),
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
                 )
             }
@@ -248,10 +404,14 @@ object BackupService {
                 val wd = o.optJSONArray("weekdays")
                 val weekdays = if (wd != null) (0 until wd.length()).map { wd.getInt(it) }.filter { it in 0..6 } else emptyList()
                 val startDate = o.getString("startDate")
+                val birdId = o.optStringOrNull("birdId")?.let { InputSanitizer.sanitizeSingleLine(it, 80) }
+                if (birdId != null) {
+                    require(birdId in validBirdIds) { "یادآور به پرنده نامعتبر ارجاع دارد." }
+                }
                 require(InputSanitizer.isValidIsoDate(startDate)) { "تاریخ نامعتبر در یادآور." }
                 Reminder(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = o.optStringOrNull("birdId")?.let { InputSanitizer.sanitizeSingleLine(it, 80) },
+                    birdId = birdId,
                     kind = runCatching { ReminderKind.valueOf(o.getString("kind")) }.getOrDefault(ReminderKind.CUSTOM),
                     title = InputSanitizer.sanitizeSingleLine(o.getString("title"), 120),
                     time = InputSanitizer.sanitizeSingleLine(o.getString("time"), 10),
@@ -262,11 +422,14 @@ object BackupService {
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
                 )
             }
+            val validReminderIds = reminders.map { it.id }.toSet()
 
-            val completions = tables.optJSONArray("reminderCompletions").toList { o ->
+            val completions = tables.optJSONArray("reminderCompletions").toListNotNull { o ->
+                val reminderId = InputSanitizer.sanitizeSingleLine(o.getString("reminderId"), 80)
+                if (reminderId !in validReminderIds) return@toListNotNull null
                 ReminderCompletion(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 120),
-                    reminderId = InputSanitizer.sanitizeSingleLine(o.getString("reminderId"), 80),
+                    reminderId = reminderId,
                     occurrenceDate = o.getString("occurrenceDate"),
                     status = runCatching { CompletionStatus.valueOf(o.getString("status")) }.getOrDefault(CompletionStatus.DONE),
                     snoozeUntil = if (o.has("snoozeUntil") && !o.isNull("snoozeUntil")) o.getLong("snoozeUntil") else null,
@@ -276,13 +439,15 @@ object BackupService {
 
             val vetVisits = tables.optJSONArray("vetVisits").toList { o ->
                 val visitDate = o.getString("date")
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "سابقه ویزیت به پرنده نامعتبر ارجاع دارد." }
                 require(InputSanitizer.isValidIsoDate(visitDate)) { "تاریخ نامعتبر در سابقه ویزیت." }
                 val wt = if (o.has("weightAtVisitGrams") && !o.isNull("weightAtVisitGrams")) {
                     o.getDouble("weightAtVisitGrams").takeIf { it in 1.0..3000.0 }
                 } else null
                 VetVisit(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     date = visitDate,
                     clinic = o.optStringOrNull("clinic")?.let { InputSanitizer.sanitizeSingleLine(it, 120) },
                     vetName = o.optStringOrNull("vetName")?.let { InputSanitizer.sanitizeSingleLine(it, 120) },
@@ -299,12 +464,16 @@ object BackupService {
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
                 )
             }
+            val validVisitIds = vetVisits.map { it.id }.toSet()
 
             val vetOrders = tables.optJSONArray("vetOrders").toList { o ->
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "دستور دامپزشک به پرنده نامعتبر ارجاع دارد." }
+                val rawVisitId = o.optStringOrNull("visitId")?.let { InputSanitizer.sanitizeSingleLine(it, 80) }
                 VetOrder(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
-                    visitId = o.optStringOrNull("visitId")?.let { InputSanitizer.sanitizeSingleLine(it, 80) },
+                    birdId = birdId,
+                    visitId = rawVisitId?.takeIf { it in validVisitIds },
                     instruction = InputSanitizer.sanitizeMultiline(o.getString("instruction"), 400),
                     category = runCatching { VetOrderCategory.valueOf(o.optString("category")) }.getOrDefault(VetOrderCategory.GENERAL),
                     dueDate = o.optStringOrNull("dueDate")?.takeIf { InputSanitizer.isValidIsoDate(it) },
@@ -314,13 +483,15 @@ object BackupService {
             }
 
             val medications = tables.optJSONArray("medications").toList { o ->
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "دارو به پرنده نامعتبر ارجاع دارد." }
                 val tArr = o.optJSONArray("times")
                 val slots = if (tArr != null) {
                     (0 until tArr.length()).mapNotNull { runCatching { MedTimeSlot.valueOf(tArr.getString(it)) }.getOrNull() }
                 } else emptyList()
                 Medication(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     name = InputSanitizer.sanitizeSingleLine(o.getString("name"), 120),
                     dose = o.optStringOrNull("dose")?.let { InputSanitizer.sanitizeSingleLine(it, 120) },
                     times = slots,
@@ -332,9 +503,11 @@ object BackupService {
             }
 
             val training = tables.optJSONArray("trainingSessions").toList { o ->
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "جلسه آموزش به پرنده نامعتبر ارجاع دارد." }
                 TrainingSession(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     date = o.getString("date"),
                     minutes = o.getInt("minutes").coerceIn(1, 600),
                     skill = InputSanitizer.sanitizeSingleLine(o.getString("skill"), 120),
@@ -345,9 +518,11 @@ object BackupService {
             }
 
             val vocabulary = tables.optJSONArray("vocabulary").toList { o ->
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "واژه به پرنده نامعتبر ارجاع دارد." }
                 VocabularyItem(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     word = InputSanitizer.sanitizeSingleLine(o.getString("word"), 80),
                     learnedDate = o.getString("learnedDate"),
                     note = o.optStringOrNull("note")?.let { InputSanitizer.sanitizeSingleLine(it, 240) },
@@ -356,9 +531,11 @@ object BackupService {
             }
 
             val breeding = tables.optJSONArray("breedingEvents").toList { o ->
+                val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
+                require(birdId in validBirdIds) { "رویداد تولیدمثل به پرنده نامعتبر ارجاع دارد." }
                 BreedingEvent(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
-                    birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80),
+                    birdId = birdId,
                     date = o.getString("date"),
                     type = runCatching { BreedingEventType.valueOf(o.getString("type")) }.getOrDefault(BreedingEventType.EGG_LAID),
                     count = if (o.has("count") && !o.isNull("count")) o.getInt("count").coerceIn(0, 50) else null,
@@ -383,6 +560,84 @@ object BackupService {
         }
     }
 
+    private fun writePhotoField(
+        target: JSONObject,
+        photoValue: String?,
+        photoPath: String,
+        extractedPhotos: MutableMap<String, ByteArray>?
+    ) {
+        if (photoValue.isNullOrBlank()) return
+        if (extractedPhotos != null && photoValue.contains("base64,")) {
+            val rawBytes = runCatching {
+                val b64 = photoValue.substringAfter("base64,")
+                Base64.decode(b64, Base64.DEFAULT)
+            }.getOrNull()
+            if (rawBytes != null && rawBytes.isNotEmpty() && rawBytes.size <= MAX_ENTRY_BYTES) {
+                extractedPhotos[photoPath] = rawBytes
+                target.put("photoRef", photoPath)
+                return
+            }
+        }
+        target.putOpt("photo", photoValue)
+    }
+
+    private fun resolvePhotoField(
+        obj: JSONObject,
+        extractedPhotos: Map<String, ByteArray>
+    ): String? {
+        val ref = obj.optStringOrNull("photoRef")
+        if (ref != null) {
+            require(isSafeZipEntryName(ref) && SAFE_PHOTO_ENTRY_REGEX.matches(ref)) {
+                "ارجاع تصویر نامعتبر در فایل پشتیبان."
+            }
+            val bytes = extractedPhotos[ref]
+            if (bytes != null && bytes.isNotEmpty()) {
+                return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            }
+        }
+        return obj.optStringOrNull("photo")
+    }
+
+    private fun isZipArchive(bytes: ByteArray): Boolean {
+        return bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            bytes[2] == 0x03.toByte() &&
+            bytes[3] == 0x04.toByte()
+    }
+
+    internal fun isSafeZipEntryName(name: String): Boolean {
+        if (name.isBlank() || name.contains("..") || name.startsWith("/") || name.contains("\\") || name.contains('\u0000')) {
+            return false
+        }
+        return name == "manifest.json" || name == "data.json" || SAFE_PHOTO_ENTRY_REGEX.matches(name)
+    }
+
+    private fun safeIdForPath(rawId: String): String {
+        val clean = rawId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return clean.take(64).ifBlank { "item" }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        return MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        val buffer = ByteArray(8192)
+        val out = ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            require(total <= maxBytes) { "حجم فایل پشتیبان بیش از حد مجاز است." }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun JSONObject.optStringOrNull(key: String): String? {
         if (!has(key) || isNull(key)) return null
         val s = optString(key, "")
@@ -392,5 +647,10 @@ object BackupService {
     private inline fun <T> JSONArray?.toList(mapper: (JSONObject) -> T): List<T> {
         if (this == null) return emptyList()
         return (0 until length()).map { mapper(getJSONObject(it)) }
+    }
+
+    private inline fun <T> JSONArray?.toListNotNull(mapper: (JSONObject) -> T?): List<T> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { mapper(getJSONObject(it)) }
     }
 }

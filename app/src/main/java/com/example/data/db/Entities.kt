@@ -1,6 +1,7 @@
 package com.example.data.db
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -22,6 +23,14 @@ data class BirdEntity(
 // موجودیت جدول ثبت وزن
 @Entity(
     tableName = "weights",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"])]
 )
 data class WeightEntryEntity(
@@ -36,6 +45,14 @@ data class WeightEntryEntity(
 // موجودیت جدول مراقبت روزانه
 @Entity(
     tableName = "care_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"]), Index(value = ["type"])]
 )
 data class CareLogEntity(
@@ -51,6 +68,14 @@ data class CareLogEntity(
 // موجودیت جدول یادآورها
 @Entity(
     tableName = "reminders",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"]), Index(value = ["active"])]
 )
 data class ReminderEntity(
@@ -69,6 +94,14 @@ data class ReminderEntity(
 // موجودیت جدول انجام یا تعویق یادآورها
 @Entity(
     tableName = "reminder_completions",
+    foreignKeys = [
+        ForeignKey(
+            entity = ReminderEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["reminderId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["reminderId", "occurrenceDate"]), Index(value = ["reminderId"])]
 )
 data class ReminderCompletionEntity(
@@ -83,6 +116,14 @@ data class ReminderCompletionEntity(
 // موجودیت جدول ویزیت دامپزشک
 @Entity(
     tableName = "vet_visits",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"]), Index(value = ["date"])]
 )
 data class VetVisitEntity(
@@ -107,7 +148,21 @@ data class VetVisitEntity(
 // موجودیت جدول دستورات و توصیه‌های دامپزشک
 @Entity(
     tableName = "vet_orders",
-    indices = [Index(value = ["birdId"]), Index(value = ["completed"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = VetVisitEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["visitId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index(value = ["birdId"]), Index(value = ["visitId"]), Index(value = ["completed"])]
 )
 data class VetOrderEntity(
     @PrimaryKey val id: String,
@@ -123,6 +178,14 @@ data class VetOrderEntity(
 // موجودیت جدول داروها
 @Entity(
     tableName = "medications",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"])]
 )
 data class MedicationEntity(
@@ -140,6 +203,14 @@ data class MedicationEntity(
 // موجودیت جدول جلسات آموزش
 @Entity(
     tableName = "training_sessions",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"]), Index(value = ["date"])]
 )
 data class TrainingSessionEntity(
@@ -156,6 +227,14 @@ data class TrainingSessionEntity(
 // موجودیت جدول دایره لغات پرنده
 @Entity(
     tableName = "vocabulary",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"])]
 )
 data class VocabularyItemEntity(
@@ -170,6 +249,14 @@ data class VocabularyItemEntity(
 // موجودیت جدول رویدادهای تولیدمثل
 @Entity(
     tableName = "breeding_events",
+    foreignKeys = [
+        ForeignKey(
+            entity = BirdEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["birdId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
     indices = [Index(value = ["birdId"]), Index(value = ["date"])]
 )
 data class BreedingEventEntity(
@@ -182,39 +269,14 @@ data class BreedingEventEntity(
     val createdAt: Long
 )
 
-// آرشیو محلی شماره‌های دریافت‌شده مجله بر اساس تاریخ میلادی
-@Entity(tableName = "magazine_editions")
-data class MagazineEditionEntity(
-    @PrimaryKey val dateISO: String,
-    val articlesJson: String,
-    val fetchedAt: Long
-)
-
-// مقاله‌های ذخیره‌شده (نشانک‌شده) مجله توسط کاربر
+// موجودیت کش آفلاین شماره مجله علمی روزانه در Room
 @Entity(
-    tableName = "magazine_bookmarks",
-    indices = [Index(value = ["savedAt"])]
+    tableName = "magazine_cache",
+    indices = [Index(value = ["updatedAt"])]
 )
-data class MagazineBookmarkEntity(
-    @PrimaryKey val id: String,
-    val titleFa: String,
-    val categoryFa: String,
-    val sourceName: String,
-    val sourceDomain: String,
-    val sourceUrl: String?,
-    val originalTitle: String?,
-    val readMinutes: Int,
-    val summaryFa: String,
-    val bodyParagraphsJson: String,
-    val keyTakeawayFa: String,
-    val publishedDateISO: String,
-    val savedAt: Long
+data class MagazineCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val dateISO: String,
+    val jsonPayload: String,
+    val updatedAt: Long
 )
-
-// شناسه مقاله‌های مطالعه‌شده مجله برای کم‌رنگ‌نمایی آرام در فهرست
-@Entity(tableName = "magazine_read_articles")
-data class MagazineReadArticleEntity(
-    @PrimaryKey val articleId: String,
-    val readAt: Long
-)
-

@@ -9,7 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
 import com.example.data.model.AppSettings
-import com.example.data.model.DEFAULT_MAGAZINE_WORKER_URL
 import com.example.data.model.DarkModePref
 import com.example.security.SecureVault
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +26,6 @@ class SettingsDataStore(private val context: Context) {
         val SELECTED_BIRD_ID = stringPreferencesKey("selected_bird_id")
         val DEMO_DATA_LOADED = booleanPreferencesKey("demo_data_loaded")
         val IS_PREMIUM = booleanPreferencesKey("is_premium")
-        val MAGAZINE_WORKER_URL = stringPreferencesKey("magazine_worker_url")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -48,9 +46,7 @@ class SettingsDataStore(private val context: Context) {
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
             selectedBirdId = prefs[Keys.SELECTED_BIRD_ID],
             demoDataLoaded = prefs[Keys.DEMO_DATA_LOADED] ?: false,
-            isPremium = verifiedPremium,
-            magazineWorkerUrl = prefs[Keys.MAGAZINE_WORKER_URL]?.takeIf { it.isNotBlank() }
-                ?: DEFAULT_MAGAZINE_WORKER_URL
+            isPremium = verifiedPremium
         )
     }
 
@@ -84,13 +80,5 @@ class SettingsDataStore(private val context: Context) {
     ) {
         SecureVault.sealPremiumEntitlement(context, premium, storeId, purchaseToken)
         context.dataStore.edit { it[Keys.IS_PREMIUM] = premium }
-    }
-
-    suspend fun setMagazineWorkerUrl(url: String) {
-        context.dataStore.edit { prefs ->
-            val cleaned = url.trim().trimEnd('/')
-            if (cleaned.isEmpty()) prefs.remove(Keys.MAGAZINE_WORKER_URL)
-            else prefs[Keys.MAGAZINE_WORKER_URL] = cleaned
-        }
     }
 }

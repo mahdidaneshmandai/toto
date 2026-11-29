@@ -215,9 +215,6 @@ enum class DarkModePref(val labelFa: String) {
     DARK("تاریک")
 }
 
-// نشانی پیش‌فرض سرویس مجله روزانه طوطی‌سانان
-const val DEFAULT_MAGAZINE_WORKER_URL = "https://elara.addresskekey.workers.dev"
-
 // تنظیمات کلی برنامه
 data class AppSettings(
     val darkMode: DarkModePref = DarkModePref.SYSTEM,
@@ -225,8 +222,7 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     val selectedBirdId: String? = null,
     val demoDataLoaded: Boolean = false,
-    val isPremium: Boolean = false,
-    val magazineWorkerUrl: String = DEFAULT_MAGAZINE_WORKER_URL
+    val isPremium: Boolean = false
 )
 
 // سهم رژیم غذایی گونه (درصد)

@@ -329,9 +329,18 @@ object ReportService {
         """.trimIndent()
     }
 
-    // فراخوانی دیالوگ چاپ و ذخیره PDF بومی اندروید از طریق WebView و PrintManager
+    // فراخوانی دیالوگ چاپ و ذخیره PDF بومی اندروید از طریق WebView امن‌شده و PrintManager
     fun printReportHtml(context: Context, birdName: String, html: String) {
-        val webView = WebView(context)
+        val webView = WebView(context).apply {
+            settings.javaScriptEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
+            @Suppress("DEPRECATION")
+            settings.allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            settings.allowUniversalAccessFromFileURLs = false
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return

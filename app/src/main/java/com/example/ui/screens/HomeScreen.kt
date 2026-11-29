@@ -625,20 +625,20 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "ترجمه‌شده از ${topArticle?.sourceName ?: "منابع جهانی"} · ${PersianDigits.toFa(magazineState.articles.size)} مقاله امروز",
+                                    text = "برگرفته از ${topArticle?.sourceName ?: "منابع علمی"} · ${PersianDigits.toFa(magazineState.articles.size)} مقاله",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
                             else -> {
                                 Text(
-                                    text = "مطالب علمی روز از سایت‌های معتبر جهانی",
+                                    text = "مجله علمی آنلاین طوطی‌یار",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "ترجمه خودکار مقالات World Parrot Trust، LafeberVet و AAV به فارسی",
+                                    text = "خلاصه فارسی مقالات معتبر از World Parrot Trust، LafeberVet و AAV",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )

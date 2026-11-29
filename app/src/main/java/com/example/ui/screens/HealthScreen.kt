@@ -44,6 +44,7 @@ fun HealthHubScreen(
     onOpenVetOrders: (String) -> Unit,
     onOpenMeds: (String) -> Unit,
     onOpenReports: (String) -> Unit,
+    onOpenScientificSources: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var prepExpanded by remember { mutableStateOf(false) }
@@ -165,6 +166,16 @@ fun HealthHubScreen(
                     }
                 }
             }
+        }
+
+        item {
+            HealthCardItem(
+                title = "منابع علمی و مراجع دامپزشکی",
+                subtitle = "AAV، LafeberVet، بنیاد جهانی طوطی‌ها، کرنل و راهنمای مرک",
+                icon = Icons.Default.MenuBook,
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = onOpenScientificSources
+            )
         }
     }
 }
@@ -818,7 +829,7 @@ fun MedicationsScreen(
                         Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "دوره درمان آنتی‌بیوتیک یا داروی تجویزی دامپزشک را حتی پس از بهبود ظاهر پرنده کامل کنید و دوز را بدون مشورت پزشک تغییر ندهید.",
+                            text = "دوره درمان و داروی تجویزی دامپزشک را حتی پس از بهبود ظاهر پرنده کامل کنید و دوز را بدون مشورت پزشک تغییر ندهید.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )

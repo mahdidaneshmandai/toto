@@ -1,0 +1,95 @@
+name: بیلد و امضای نسخه انتشار کافه‌بازار
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'کد نسخه عددی (Version Code - برای هر انتشار جدید افزایش دهید)'
+        required: true
+        default: '1'
+        type: string
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: دریافت کد مخزن
+        uses: actions/checkout@v4
+
+      - name: راه‌اندازی جاوا ۱۷
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: راه‌اندازی Gradle (مطابق wrapper)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: بررسی کامل بودن GitHub Secrets مورد نیاز انتشار
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          RSA_KEY: ${{ secrets.STORE_RSA_PUBLIC_KEY }}
+          CERT_SHA: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::سکرت‌های امضای برنامه (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) تنظیم نشده‌اند."
+            exit 1
+          fi
+          if [ -z "$RSA_KEY" ] || [ "$RSA_KEY" = "TEMP" ] || [ "$RSA_KEY" = "UNSET" ]; then
+            echo "::error::کلید عمومی کافه‌بازار (STORE_RSA_PUBLIC_KEY) تنظیم نشده یا مقدار TEMP دارد."
+            exit 1
+          fi
+          if [ -z "$CERT_SHA" ] || [ "$CERT_SHA" = "TEMP" ] || [ "$CERT_SHA" = "UNSET" ]; then
+            echo "::error::اثرانگشت گواهی انتشار (RELEASE_CERT_SHA256) تنظیم نشده یا مقدار TEMP دارد."
+            exit 1
+          fi
+
+      - name: رمزگشایی keystore و ساخت فایل .env بیلد
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          RSA_KEY: ${{ secrets.STORE_RSA_PUBLIC_KEY }}
+          CERT_SHA: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
+          {
+            printf 'STORE_RSA_PUBLIC_KEY=%s\n' "$RSA_KEY"
+            printf 'RELEASE_CERT_SHA256=%s\n' "$CERT_SHA"
+          } > "${{ github.workspace }}/.env"
+
+      - name: اجرای تست‌های واحد و Robolectric
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: ساخت APK و AAB امضاشده با شناسه ir.parrotyar.app
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_RSA_PUBLIC_KEY: ${{ secrets.STORE_RSA_PUBLIC_KEY }}
+          RELEASE_CERT_SHA256: ${{ secrets.RELEASE_CERT_SHA256 }}
+        run: |
+          gradle :app:assembleRelease :app:bundleRelease \
+            -PAPP_ID=ir.parrotyar.app \
+            -PVERSION_CODE="${{ inputs.version_code }}" \
+            --no-daemon
+
+      - name: پاک‌سازی فایل‌های حساس موقت
+        if: always()
+        run: rm -f "${{ github.workspace }}/my-upload-key.jks" "${{ github.workspace }}/.env"
+
+      - name: آپلود فایل APK انتشار
+        uses: actions/upload-artifact@v4
+        with:
+          name: parrotyar-release-apk-v${{ inputs.version_code }}
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+      - name: آپلود فایل AAB انتشار
+        uses: actions/upload-artifact@v4
+        with:
+          name: parrotyar-release-aab-v${{ inputs.version_code }}
+          path: app/build/outputs/bundle/release/*.aab
+          retention-days: 14
