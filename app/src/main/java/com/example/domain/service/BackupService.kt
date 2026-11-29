@@ -5,10 +5,14 @@ import com.example.data.db.DatabaseSnapshot
 import com.example.data.db.ParrotRepository
 import com.example.data.model.*
 import com.example.security.InputSanitizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -16,15 +20,16 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-// سرویس خروجی و بازیابی ایمن نسخه پشتیبان (ZIP نسخه ۳ با Manifest و SHA-256 و عکس‌های جداگانه + سازگاری با JSON نسخه ۱ و ۲)
+// سرویس خروجی و بازیابی ایمن و اتمی نسخه پشتیبان (ZIP نسخه ۳ با Manifest و SHA-256 و عکس‌های جداگانه + سازگاری با JSON نسخه ۱ و ۲)
 object BackupService {
     private const val LEGACY_JSON_VERSION = 2
     private const val ZIP_BACKUP_VERSION = 3
     private const val BACKUP_FORMAT = "parrotyar-backup"
     private const val MAX_JSON_CHARS = 8 * 1024 * 1024
-    private const val MAX_ENTRY_BYTES = 6 * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 32 * 1024 * 1024
+    internal const val MAX_ENTRY_BYTES = 6 * 1024 * 1024
+    internal const val MAX_TOTAL_BYTES = 32 * 1024 * 1024
     private const val MAX_ZIP_ENTRIES = 500
+    private const val MAX_TABLE_ROWS = 25_000
     private val SAFE_PHOTO_ENTRY_REGEX = Regex("^photos/[A-Za-z0-9_.-]{1,120}\\.(jpg|jpeg|png)$")
 
     suspend fun exportJson(repository: ParrotRepository): String {
@@ -86,6 +91,40 @@ object BackupService {
         outputStream.flush()
     }
 
+    suspend fun restoreBackupBytes(
+        repository: ParrotRepository,
+        bytes: ByteArray
+    ): Result<DatabaseSnapshot> = withContext(Dispatchers.IO) {
+        try {
+            val snapshot = parseBackupBytes(bytes).getOrThrow()
+            repository.restoreSnapshot(snapshot)
+            Result.success(snapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun restoreBackupStream(
+        repository: ParrotRepository,
+        inputStream: InputStream
+    ): Result<DatabaseSnapshot> = withContext(Dispatchers.IO) {
+        try {
+            val snapshot = parseBackupStream(inputStream).getOrThrow()
+            repository.restoreSnapshot(snapshot)
+            Result.success(snapshot)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun readBoundedStream(input: InputStream, maxBytes: Int = MAX_TOTAL_BYTES): ByteArray {
+        return readBoundedBytes(input, maxBytes)
+    }
+
     fun parseBackupStream(inputStream: InputStream): Result<DatabaseSnapshot> {
         return runCatching {
             val bytes = readBoundedBytes(inputStream, MAX_TOTAL_BYTES)
@@ -111,6 +150,7 @@ object BackupService {
             var manifestBytes: ByteArray? = null
             var dataJsonBytes: ByteArray? = null
             val photos = mutableMapOf<String, ByteArray>()
+            val seenEntries = hashSetOf<String>()
             var entryCount = 0
             var totalBytesRead = 0L
 
@@ -125,6 +165,10 @@ object BackupService {
                     }
                     val name = entry.name
                     require(isSafeZipEntryName(name)) { "مسیر نامعتبر در فایل پشتیبان شناسایی شد." }
+                    require(seenEntries.add(name)) { "فایل تکراری در بسته پشتیبان مجاز نیست." }
+                    require(entry.size == -1L || entry.size <= MAX_ENTRY_BYTES) {
+                        "حجم یکی از فایل‌های بسته پشتیبان بیش از حد مجاز است."
+                    }
 
                     val entryBytes = readBoundedBytes(zis, MAX_ENTRY_BYTES)
                     totalBytesRead += entryBytes.size
@@ -134,11 +178,13 @@ object BackupService {
                         name == "manifest.json" -> manifestBytes = entryBytes
                         name == "data.json" -> dataJsonBytes = entryBytes
                         SAFE_PHOTO_ENTRY_REGEX.matches(name) -> photos[name] = entryBytes
+                        else -> throw IllegalArgumentException("فایل غیرمجاز در بسته پشتیبان وجود دارد.")
                     }
                     zis.closeEntry()
                 }
             }
 
+            require(entryCount > 0) { "بسته پشتیبان خالی است." }
             val mBytes = manifestBytes ?: throw IllegalArgumentException("فایل manifest.json در پشتیبان یافت نشد.")
             val dBytes = dataJsonBytes ?: throw IllegalArgumentException("فایل data.json در پشتیبان یافت نشد.")
 
@@ -347,6 +393,7 @@ object BackupService {
 
             val birdsArr = tables.optJSONArray("birds")
                 ?: throw IllegalArgumentException("جدول پرنده‌ها در فایل یافت نشد.")
+            require(birdsArr.length() <= MAX_TABLE_ROWS) { "تعداد ردیف‌های جدول پرنده بیش از حد مجاز است." }
 
             val birds = (0 until birdsArr.length()).map { i ->
                 val o = birdsArr.getJSONObject(i)
@@ -607,9 +654,23 @@ object BackupService {
     }
 
     internal fun isSafeZipEntryName(name: String): Boolean {
-        if (name.isBlank() || name.contains("..") || name.startsWith("/") || name.contains("\\") || name.contains('\u0000')) {
+        if (
+            name.isBlank() ||
+            name.contains("..") ||
+            name.startsWith("/") ||
+            name.contains("\\") ||
+            name.contains(':') ||
+            name.any { it.code < 0x20 }
+        ) {
             return false
         }
+        val base = File("/parrotyar_safe_root")
+        val resolved = File(base, name)
+        val canonicalOk = runCatching {
+            resolved.canonicalPath.startsWith(base.canonicalPath + File.separator)
+        }.getOrDefault(false)
+        if (!canonicalOk) return false
+
         return name == "manifest.json" || name == "data.json" || SAFE_PHOTO_ENTRY_REGEX.matches(name)
     }
 
@@ -630,7 +691,8 @@ object BackupService {
         var total = 0
         while (true) {
             val read = input.read(buffer)
-            if (read <= 0) break
+            if (read == -1) break
+            if (read == 0) continue
             total += read
             require(total <= maxBytes) { "حجم فایل پشتیبان بیش از حد مجاز است." }
             out.write(buffer, 0, read)
@@ -646,11 +708,13 @@ object BackupService {
 
     private inline fun <T> JSONArray?.toList(mapper: (JSONObject) -> T): List<T> {
         if (this == null) return emptyList()
+        require(length() <= MAX_TABLE_ROWS) { "تعداد ردیف‌های جدول پشتیبان بیش از حد مجاز است." }
         return (0 until length()).map { mapper(getJSONObject(it)) }
     }
 
     private inline fun <T> JSONArray?.toListNotNull(mapper: (JSONObject) -> T?): List<T> {
         if (this == null) return emptyList()
+        require(length() <= MAX_TABLE_ROWS) { "تعداد ردیف‌های جدول پشتیبان بیش از حد مجاز است." }
         return (0 until length()).mapNotNull { mapper(getJSONObject(it)) }
     }
 }

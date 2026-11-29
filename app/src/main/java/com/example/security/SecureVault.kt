@@ -117,12 +117,13 @@ object SecureVault {
         return diff == 0
     }
 
-    // مهر کردن وضعیت اشتراک ویژه روی سخت‌افزار و شناسه دستگاه فعلی
+    // مهر کردن وضعیت اشتراک ویژه و زمان آخرین راستی‌آزمایی روی سخت‌افزار و شناسه دستگاه فعلی
     fun sealPremiumEntitlement(
         context: Context,
         isPremium: Boolean,
         storeId: String = "verified",
-        purchaseToken: String = ""
+        purchaseToken: String = "",
+        verifiedAtMs: Long = System.currentTimeMillis()
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!isPremium) {
@@ -132,8 +133,10 @@ object SecureVault {
                 .apply()
             return
         }
+        val cleanStore = storeId.replace("|", "_").trim().ifBlank { "verified" }
+        val cleanToken = purchaseToken.replace("|", "_").trim()
         val secret = getOrCreateHmacSecret(context)
-        val payload = "PREMIUM=1|STORE=$storeId|TOKEN=$purchaseToken|DEV=${deviceBindingFingerprint(context)}"
+        val payload = "PREMIUM=1|STORE=$cleanStore|TOKEN=$cleanToken|VERIFIED_AT=$verifiedAtMs|DEV=${deviceBindingFingerprint(context)}"
         val hmac = computeHmacSha256(secret, payload)
         prefs.edit()
             .putString(KEY_ENTITLEMENT_PAYLOAD, payload)
@@ -141,17 +144,54 @@ object SecureVault {
             .apply()
     }
 
-    // راستی‌آزمایی مهر امنیتی اشتراک (در صورت کپی فایل از گوشی دیگر یا دستکاری، false برمی‌گردد)
-    fun verifyPremiumEntitlement(context: Context): Boolean {
+    private fun readVerifiedPayload(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val payload = prefs.getString(KEY_ENTITLEMENT_PAYLOAD, null) ?: return false
-        val savedHmac = prefs.getString(KEY_ENTITLEMENT_HMAC, null) ?: return false
+        val payload = prefs.getString(KEY_ENTITLEMENT_PAYLOAD, null) ?: return null
+        val savedHmac = prefs.getString(KEY_ENTITLEMENT_HMAC, null) ?: return null
         val expectedDevice = deviceBindingFingerprint(context)
         if (!payload.startsWith("PREMIUM=1|") || !payload.endsWith("|DEV=$expectedDevice")) {
-            return false
+            return null
         }
         val secret = getOrCreateHmacSecret(context)
         val expectedHmac = computeHmacSha256(secret, payload)
-        return constantTimeEquals(savedHmac, expectedHmac)
+        return if (constantTimeEquals(savedHmac, expectedHmac)) payload else null
+    }
+
+    private fun extractField(payload: String, prefix: String): String? {
+        val parts = payload.split("|")
+        return parts.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
+    }
+
+    // استخراج امن زمان آخرین تایید آنلاین (در صورت دستکاری null برمی‌گرداند)
+    fun getPremiumVerifiedAtMs(context: Context): Long? {
+        val payload = readVerifiedPayload(context) ?: return null
+        return extractField(payload, "VERIFIED_AT=")?.toLongOrNull()
+    }
+
+    fun getSealedStoreId(context: Context): String? {
+        val payload = readVerifiedPayload(context) ?: return null
+        return extractField(payload, "STORE=")
+    }
+
+    fun isDebugDevPremium(context: Context): Boolean {
+        return getSealedStoreId(context) == "debug_dev"
+    }
+
+    // راستی‌آزمایی مهر امنیتی اشتراک (در صورت کپی فایل از گوشی دیگر یا دستکاری، false برمی‌گردد)
+    fun verifyPremiumEntitlement(context: Context): Boolean {
+        return readVerifiedPayload(context) != null
+    }
+
+    // راستی‌آزمایی مهر امنیتی همراه با مهلت آفلاین ۷ روزه
+    fun verifyPremiumEntitlement(
+        context: Context,
+        nowMs: Long,
+        maxOfflineGraceMs: Long
+    ): Boolean {
+        val payload = readVerifiedPayload(context) ?: return false
+        val verifiedAt = extractField(payload, "VERIFIED_AT=")?.toLongOrNull() ?: return false
+        if (verifiedAt <= 0L) return false
+        val elapsed = nowMs - verifiedAt
+        return elapsed >= -60_000L && elapsed <= maxOfflineGraceMs
     }
 }

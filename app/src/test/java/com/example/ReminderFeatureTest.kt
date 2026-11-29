@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
@@ -13,6 +14,7 @@ import com.example.data.model.*
 import com.example.notifications.NotificationService
 import com.example.notifications.ReminderBootAndTimeReceiver
 import com.example.notifications.ReminderReceiver
+import com.example.notifications.ScheduleStatus
 import com.example.util.JalaliUtils
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -269,5 +271,79 @@ class ReminderFeatureTest {
         )
 
         assertEquals(1, shadowAlarm.scheduledAlarms.size)
+    }
+
+    @Test
+    fun exactAlarmDeniedFallsBackGracefullyAndSystemStatusReflectsIssues() {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarm = Shadows.shadowOf(alarmManager)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val shadowPower = Shadows.shadowOf(powerManager)
+        val shadowApp = Shadows.shadowOf(context)
+
+        // ۱) رد شدن دسترسی آلارم دقیق روی اندروید ۱۲+: زمان‌بندی به حالت Doze-aware با بازگشت وضعیت مناسب انجام می‌شود
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        shadowPower.setIgnoringBatteryOptimizations(context.packageName, false)
+        shadowApp.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val statusDenied = NotificationService.inspectSystemStatus(context, notificationsEnabledInApp = true)
+        assertFalse(statusDenied.exactAlarmAllowed)
+        assertTrue(statusDenied.hasExactAlarmIssue)
+        assertFalse(statusDenied.batteryOptimizationIgnored)
+        assertTrue(statusDenied.hasDozeIssue)
+        assertFalse(statusDenied.notificationsPermissionGranted)
+        assertTrue(statusDenied.hasAnyIssue)
+
+        val reminder = Reminder(
+            id = "rem_inexact_fallback",
+            kind = ReminderKind.MEDICATION,
+            title = "داروی صبح",
+            time = "08:00",
+            startDate = "2026-01-01",
+            repeat = RepeatType.DAILY,
+            active = true
+        )
+        shadowAlarm.scheduledAlarms.clear()
+        val scheduleStatus = NotificationService.scheduleNative(
+            context = context,
+            reminder = reminder,
+            enabled = true,
+            nowMillis = millisAt(2026, 9, 22, 7, 0)
+        )
+        assertEquals(ScheduleStatus.SCHEDULED_INEXACT_DOZE_AWARE, scheduleStatus)
+        assertEquals(1, shadowAlarm.scheduledAlarms.size)
+
+        // ۲) وقتی تمام دسترسی‌ها و استثنای باتری فعال است -> وضعیت دقیق و بدون هشدار
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        shadowPower.setIgnoringBatteryOptimizations(context.packageName, true)
+        shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val statusGranted = NotificationService.inspectSystemStatus(context, notificationsEnabledInApp = true)
+        assertTrue(statusGranted.exactAlarmAllowed)
+        assertTrue(statusGranted.batteryOptimizationIgnored)
+        assertTrue(statusGranted.notificationsPermissionGranted)
+        assertFalse(statusGranted.hasAnyIssue)
+
+        val exactStatus = NotificationService.scheduleNative(
+            context = context,
+            reminder = reminder,
+            enabled = true,
+            nowMillis = millisAt(2026, 9, 22, 7, 0)
+        )
+        assertEquals(ScheduleStatus.SCHEDULED_EXACT, exactStatus)
+    }
+
+    @Test
+    fun bootReceiverAcceptsTimezoneChangedAndExactAlarmPermissionChangedActions() {
+        assertTrue(Intent.ACTION_BOOT_COMPLETED in ReminderBootAndTimeReceiver.SUPPORTED_ACTIONS)
+        assertTrue(Intent.ACTION_TIME_CHANGED in ReminderBootAndTimeReceiver.SUPPORTED_ACTIONS)
+        assertTrue(Intent.ACTION_TIMEZONE_CHANGED in ReminderBootAndTimeReceiver.SUPPORTED_ACTIONS)
+        assertTrue(Intent.ACTION_MY_PACKAGE_REPLACED in ReminderBootAndTimeReceiver.SUPPORTED_ACTIONS)
+        assertTrue(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED in ReminderBootAndTimeReceiver.SUPPORTED_ACTIONS)
+
+        val receiver = ReminderBootAndTimeReceiver()
+        // نباید روی onReceive هیچ خطایی با goAsync رخ دهد
+        receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        receiver.onReceive(context, Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
     }
 }

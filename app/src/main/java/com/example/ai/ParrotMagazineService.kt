@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.util.Log
 import com.example.data.db.ParrotRepository
 import com.example.security.InputSanitizer
 import com.example.util.JalaliUtils
@@ -201,13 +202,16 @@ class ParrotMagazineService(
                 }
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException) {
+                    Log.w("ParrotMagazineService", "Magazine request timed out (attempt=$attempt)", e)
                     attempt == 0
                 } else {
                     throw e
                 }
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                Log.w("ParrotMagazineService", "Magazine network IO error (attempt=$attempt)", e)
                 attempt == 0
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.e("ParrotMagazineService", "Unexpected magazine error (attempt=$attempt)", e)
                 attempt == 0
             }
 

@@ -8,7 +8,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -21,8 +25,31 @@ import com.example.util.PersianDigits
 import java.util.Calendar
 import java.util.Locale
 
+enum class ScheduleStatus {
+    SCHEDULED_EXACT,
+    SCHEDULED_INEXACT_DOZE_AWARE,
+    SKIPPED_DISABLED,
+    SKIPPED_INVALID
+}
+
+data class ReminderSystemStatus(
+    val notificationsPermissionGranted: Boolean,
+    val notificationsEnabledInApp: Boolean,
+    val exactAlarmAllowed: Boolean,
+    val batteryOptimizationIgnored: Boolean
+) {
+    val hasExactAlarmIssue: Boolean get() = !exactAlarmAllowed
+    val hasDozeIssue: Boolean get() = !batteryOptimizationIgnored
+    val hasAnyIssue: Boolean
+        get() = !notificationsPermissionGranted ||
+            !notificationsEnabledInApp ||
+            !exactAlarmAllowed ||
+            !batteryOptimizationIgnored
+}
+
 // سرویس اعلان‌های محلی آفلاین با زمان‌بندی دقیق تک‌نوبته، دکمه‌های اقدام و پشتیبانی از تکرار روزانه/هفتگی/ماهانه
 object NotificationService {
+    private const val TAG = "NotificationService"
     const val CHANNEL_ID = "parrotyar_reminders"
 
     const val ACTION_FIRE_REMINDER = "com.example.action.FIRE_REMINDER"
@@ -64,6 +91,37 @@ object NotificationService {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
         } else true
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun inspectSystemStatus(
+        context: Context,
+        notificationsEnabledInApp: Boolean
+    ): ReminderSystemStatus {
+        return ReminderSystemStatus(
+            notificationsPermissionGranted = hasNotificationPermission(context),
+            notificationsEnabledInApp = notificationsEnabledInApp,
+            exactAlarmAllowed = canScheduleExactAlarms(context),
+            batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context)
+        )
+    }
+
+    fun createExactAlarmSettingsIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
     }
 
     // تولید شناسه مثبت و پایدار برای اعلان و PendingIntent
@@ -178,11 +236,11 @@ object NotificationService {
         reminder: Reminder,
         enabled: Boolean,
         nowMillis: Long = System.currentTimeMillis()
-    ) {
+    ): ScheduleStatus {
         cancelReminder(context, reminder.id)
-        if (!enabled || !reminder.active) return
+        if (!enabled || !reminder.active) return ScheduleStatus.SKIPPED_DISABLED
 
-        val triggerMillis = computeNextTriggerMillis(reminder, nowMillis) ?: return
+        val triggerMillis = computeNextTriggerMillis(reminder, nowMillis) ?: return ScheduleStatus.SKIPPED_INVALID
         val occurrenceDate = isoDateForMillis(triggerMillis)
         val notifId = notificationIdFor(reminder.id)
 
@@ -203,8 +261,9 @@ object NotificationService {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        scheduleAlarmCompat(alarmManager, triggerMillis, pending)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return ScheduleStatus.SKIPPED_DISABLED
+        return scheduleAlarmCompat(alarmManager, triggerMillis, pending)
     }
 
     // زمان‌بندی یادآوری مجدد (تعویق ۱۰ دقیقه‌ای یا ساعتی)
@@ -216,7 +275,7 @@ object NotificationService {
         body: String,
         minutes: Int,
         nowMillis: Long = System.currentTimeMillis()
-    ) {
+    ): ScheduleStatus {
         val triggerMillis = nowMillis + minutes.coerceAtLeast(1) * 60_000L
         val notifId = notificationIdFor(reminderId)
         val snoozeReqCode = actionRequestCode(reminderId, 1)
@@ -238,8 +297,9 @@ object NotificationService {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        scheduleAlarmCompat(alarmManager, triggerMillis, pending)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return ScheduleStatus.SKIPPED_DISABLED
+        return scheduleAlarmCompat(alarmManager, triggerMillis, pending)
     }
 
     fun rescheduleAll(
@@ -247,27 +307,33 @@ object NotificationService {
         reminders: List<Reminder>,
         enabled: Boolean,
         nowMillis: Long = System.currentTimeMillis()
-    ) {
-        reminders.forEach { scheduleNative(context, it, enabled, nowMillis) }
+    ): List<ScheduleStatus> {
+        return reminders.map { scheduleNative(context, it, enabled, nowMillis) }
     }
 
     private fun scheduleAlarmCompat(
         alarmManager: AlarmManager,
         triggerMillis: Long,
         pending: PendingIntent
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    ): ScheduleStatus {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (alarmManager.canScheduleExactAlarms()) {
-                runCatching {
+                try {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
-                }.onFailure {
+                    ScheduleStatus.SCHEDULED_EXACT
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Exact alarm SecurityException; falling back to Doze-aware inexact alarm", e)
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+                    ScheduleStatus.SCHEDULED_INEXACT_DOZE_AWARE
                 }
             } else {
+                Log.w(TAG, "Exact alarm permission denied on Android 12+; scheduling Doze-aware inexact alarm")
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+                ScheduleStatus.SCHEDULED_INEXACT_DOZE_AWARE
             }
         } else {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+            ScheduleStatus.SCHEDULED_EXACT
         }
     }
 
@@ -297,8 +363,10 @@ object NotificationService {
             pending.cancel()
         }
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).cancel(notifId)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Failed to cancel notification $notifId", e)
         }
     }
 
@@ -367,8 +435,10 @@ object NotificationService {
             builder.addAction(0, "۱۰ دقیقه بعد", snoozePending)
         }
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(id, builder.build())
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Failed to post notification $id due to missing permission", e)
         }
     }
 }

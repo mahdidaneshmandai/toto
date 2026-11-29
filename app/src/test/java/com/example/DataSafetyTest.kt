@@ -196,4 +196,88 @@ class DataSafetyTest {
         }.toByteArray()
         assertTrue(BackupService.parseBackupBytes(zipSlipBytes).isFailure)
     }
+
+    @Test
+    fun atomicRestoreLeavesDatabaseUntouchedOnHostileOrCorruptInputs() = runTest {
+        repository.upsertBird(Bird("keep_bird", "طوطی اصلی", "cockatiel", Gender.MALE))
+        repository.upsertWeight(WeightEntry("keep_weight", "keep_bird", 95.0, JalaliUtils.todayISO()))
+
+        suspend fun assertRestoreRejectedAndDbIntact(payload: ByteArray, label: String) {
+            val res = BackupService.restoreBackupBytes(repository, payload)
+            assertTrue("Expected failure for $label", res.isFailure)
+            val snap = repository.getAllSnapshot()
+            assertEquals("Bird count altered after $label", 1, snap.birds.size)
+            assertEquals("keep_bird", snap.birds.single().id)
+            assertEquals("Weight count altered after $label", 1, snap.weights.size)
+            assertEquals("keep_weight", snap.weights.single().id)
+        }
+
+        // ۱) فایل کاملاً خالی
+        assertRestoreRejectedAndDbIntact(ByteArray(0), "empty_bytes")
+
+        // ۲) فایل ZIP خالی بدون هیچ ورودی
+        val emptyZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { }
+        }.toByteArray()
+        assertRestoreRejectedAndDbIntact(emptyZip, "empty_zip")
+
+        // ۳) فایل ZIP خراب / بریده‌شده (Truncated)
+        val validZip = BackupService.exportZipBytes(repository)
+        val truncatedZip = validZip.copyOfRange(0, validZip.size / 2)
+        assertRestoreRejectedAndDbIntact(truncatedZip, "truncated_zip")
+
+        // ۴) امضای PK\x03\x04 همراه با داده نامعتبر
+        val corruptZip = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4, 5, 6)
+        assertRestoreRejectedAndDbIntact(corruptZip, "corrupt_zip")
+
+        // ۵) نسخه اشتباه (version = 99) در JSON و ZIP
+        val wrongVersionJson = """{"version":99,"tables":{"birds":[{"id":"evil","name":"X","speciesId":"budgie"}]}}"""
+            .toByteArray(Charsets.UTF_8)
+        assertRestoreRejectedAndDbIntact(wrongVersionJson, "wrong_version_json")
+
+        val wrongVersionZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                val dataBytes = """{"version":3,"tables":{"birds":[{"id":"evil","name":"X","speciesId":"budgie"}]}}"""
+                    .toByteArray(Charsets.UTF_8)
+                val sha = java.security.MessageDigest.getInstance("SHA-256").digest(dataBytes)
+                    .joinToString("") { "%02x".format(it) }
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write("""{"format":"parrotyar-backup","version":99,"sha256":"$sha"}""".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write(dataBytes)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertRestoreRejectedAndDbIntact(wrongVersionZip, "wrong_version_zip")
+
+        // ۶) حمله ZipSlip و پسوند نامعتبر
+        assertFalse(BackupService.isSafeZipEntryName("photos/test\u0000.jpg"))
+        assertFalse(BackupService.isSafeZipEntryName("C:\\Windows\\system32\\evil.jpg"))
+        val zipSlipBytes = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("photos/../../evil.jpg"))
+                zos.write(byteArrayOf(1, 2, 3))
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertRestoreRejectedAndDbIntact(zipSlipBytes, "zip_slip")
+
+        // ۷) فایل تکراری داخل ZIP
+        val duplicateEntryZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write("{}".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write("{}".toByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertRestoreRejectedAndDbIntact(duplicateEntryZip, "duplicate_entry")
+
+        // ۸) رد شدن ورودی بزرگ‌تر از حد مجاز
+        val oversized = ByteArray(BackupService.MAX_TOTAL_BYTES + 64)
+        assertRestoreRejectedAndDbIntact(oversized, "oversized_payload")
+    }
 }

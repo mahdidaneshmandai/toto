@@ -7,19 +7,22 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.BuildConfig
 import com.example.data.model.AppSettings
 import com.example.data.model.DarkModePref
+import com.example.domain.service.PremiumService
 import com.example.security.SecureVault
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "parrotyar_prefs")
 
-// ذخیره تنظیمات برنامه و وضعیت اشتراک ویژه با DataStore
-class SettingsDataStore(private val context: Context) {
+// ذخیره تنظیمات برنامه و وضعیت اشتراک ویژه با DataStore و راستی‌آزمایی SecureVault
+class SettingsDataStore(
+    private val context: Context,
+    private val nowMs: () -> Long = { System.currentTimeMillis() }
+) {
 
-    private object Keys {
+    internal object Keys {
         val DARK_MODE = stringPreferencesKey("dark_mode")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
@@ -34,10 +37,14 @@ class SettingsDataStore(private val context: Context) {
         }.getOrDefault(DarkModePref.SYSTEM)
 
         val rawPremium = prefs[Keys.IS_PREMIUM] ?: false
-        val verifiedPremium = when {
-            !rawPremium -> false
-            BuildConfig.DEBUG -> true
-            else -> SecureVault.verifyPremiumEntitlement(context)
+        val verifiedPremium = if (!rawPremium) {
+            false
+        } else {
+            SecureVault.verifyPremiumEntitlement(
+                context = context,
+                nowMs = nowMs(),
+                maxOfflineGraceMs = PremiumService.OFFLINE_GRACE_MS
+            )
         }
 
         AppSettings(
@@ -76,9 +83,21 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setPremium(
         premium: Boolean,
         storeId: String = "verified",
-        purchaseToken: String = ""
+        purchaseToken: String = "",
+        verifiedAtMs: Long = nowMs()
     ) {
-        SecureVault.sealPremiumEntitlement(context, premium, storeId, purchaseToken)
+        SecureVault.sealPremiumEntitlement(
+            context = context,
+            isPremium = premium,
+            storeId = storeId,
+            purchaseToken = purchaseToken,
+            verifiedAtMs = verifiedAtMs
+        )
         context.dataStore.edit { it[Keys.IS_PREMIUM] = premium }
+    }
+
+    // متد کمکی فقط برای تست دستکاری DataStore بدون تغییر SecureVault
+    internal suspend fun writeRawPremiumFlagForTest(rawValue: Boolean) {
+        context.dataStore.edit { it[Keys.IS_PREMIUM] = rawValue }
     }
 }

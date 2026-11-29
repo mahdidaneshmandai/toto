@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
@@ -55,7 +56,8 @@ object ImageUtils {
             finalBitmap.recycle()
             val bytes = out.toByteArray()
             "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("ImageUtils", "Failed to compress image uri", e)
             null
         }
     }
@@ -68,7 +70,8 @@ object ImageUtils {
             val bytes = Base64.decode(pureBase64, Base64.DEFAULT)
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
             bmp.asImageBitmap()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("ImageUtils", "Failed to decode base64 image", e)
             null
         }
     }

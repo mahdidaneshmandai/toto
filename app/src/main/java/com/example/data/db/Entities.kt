@@ -31,7 +31,7 @@ data class BirdEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"])]
+    indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"]), Index(value = ["date"])]
 )
 data class WeightEntryEntity(
     @PrimaryKey val id: String,
@@ -53,7 +53,7 @@ data class WeightEntryEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"]), Index(value = ["type"])]
+    indices = [Index(value = ["birdId", "date"]), Index(value = ["birdId"]), Index(value = ["date"]), Index(value = ["type"])]
 )
 data class CareLogEntity(
     @PrimaryKey val id: String,
@@ -102,7 +102,7 @@ data class ReminderEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["reminderId", "occurrenceDate"]), Index(value = ["reminderId"])]
+    indices = [Index(value = ["reminderId", "occurrenceDate"]), Index(value = ["reminderId"]), Index(value = ["occurrenceDate"])]
 )
 data class ReminderCompletionEntity(
     @PrimaryKey val id: String,
@@ -186,7 +186,7 @@ data class VetOrderEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["birdId"])]
+    indices = [Index(value = ["birdId"]), Index(value = ["startDate"])]
 )
 data class MedicationEntity(
     @PrimaryKey val id: String,
@@ -235,7 +235,7 @@ data class TrainingSessionEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["birdId"])]
+    indices = [Index(value = ["birdId"]), Index(value = ["learnedDate"])]
 )
 data class VocabularyItemEntity(
     @PrimaryKey val id: String,

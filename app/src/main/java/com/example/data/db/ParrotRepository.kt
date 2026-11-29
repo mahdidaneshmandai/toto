@@ -7,17 +7,51 @@ import kotlinx.coroutines.flow.map
 // لایه مخزن (Repository) جهت تبدیل مدل‌های پایگاه داده به مدل‌های دامنه
 class ParrotRepository(private val dao: ParrotDao) {
 
+    companion object {
+        const val DEFAULT_QUERY_LIMIT = 500
+    }
+
     val birdsFlow: Flow<List<Bird>> = dao.observeBirds().map { list -> list.map { it.toDomain() } }
-    val weightsFlow: Flow<List<WeightEntry>> = dao.observeAllWeights().map { list -> list.map { it.toDomain() } }
-    val careLogsFlow: Flow<List<CareLog>> = dao.observeAllCareLogs().map { list -> list.map { it.toDomain() } }
+    fun weightsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<WeightEntry>> =
+        dao.observeWeights(limit).map { list -> list.map { it.toDomain() } }
+    val weightsFlow: Flow<List<WeightEntry>> = weightsFlow()
+
+    fun observeWeightsForBirdPaged(birdId: String, limit: Int, offset: Int): Flow<List<WeightEntry>> =
+        dao.observeWeightsForBirdPaged(birdId, limit, offset).map { list -> list.map { it.toDomain() } }
+
+    fun careLogsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<CareLog>> =
+        dao.observeCareLogs(limit).map { list -> list.map { it.toDomain() } }
+    val careLogsFlow: Flow<List<CareLog>> = careLogsFlow()
+
+    fun observeCareLogsForBirdPaged(birdId: String, limit: Int, offset: Int): Flow<List<CareLog>> =
+        dao.observeCareLogsForBirdPaged(birdId, limit, offset).map { list -> list.map { it.toDomain() } }
+
     val remindersFlow: Flow<List<Reminder>> = dao.observeAllReminders().map { list -> list.map { it.toDomain() } }
     val completionsFlow: Flow<List<ReminderCompletion>> = dao.observeAllCompletions().map { list -> list.map { it.toDomain() } }
-    val vetVisitsFlow: Flow<List<VetVisit>> = dao.observeAllVetVisits().map { list -> list.map { it.toDomain() } }
-    val vetOrdersFlow: Flow<List<VetOrder>> = dao.observeAllVetOrders().map { list -> list.map { it.toDomain() } }
-    val medicationsFlow: Flow<List<Medication>> = dao.observeAllMedications().map { list -> list.map { it.toDomain() } }
-    val trainingSessionsFlow: Flow<List<TrainingSession>> = dao.observeAllTrainingSessions().map { list -> list.map { it.toDomain() } }
-    val vocabularyFlow: Flow<List<VocabularyItem>> = dao.observeAllVocabulary().map { list -> list.map { it.toDomain() } }
-    val breedingEventsFlow: Flow<List<BreedingEvent>> = dao.observeAllBreedingEvents().map { list -> list.map { it.toDomain() } }
+
+    fun vetVisitsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<VetVisit>> =
+        dao.observeVetVisits(limit).map { list -> list.map { it.toDomain() } }
+    val vetVisitsFlow: Flow<List<VetVisit>> = vetVisitsFlow()
+
+    fun vetOrdersFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<VetOrder>> =
+        dao.observeVetOrders(limit).map { list -> list.map { it.toDomain() } }
+    val vetOrdersFlow: Flow<List<VetOrder>> = vetOrdersFlow()
+
+    fun medicationsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<Medication>> =
+        dao.observeMedications(limit).map { list -> list.map { it.toDomain() } }
+    val medicationsFlow: Flow<List<Medication>> = medicationsFlow()
+
+    fun trainingSessionsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<TrainingSession>> =
+        dao.observeTrainingSessions(limit).map { list -> list.map { it.toDomain() } }
+    val trainingSessionsFlow: Flow<List<TrainingSession>> = trainingSessionsFlow()
+
+    fun vocabularyFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<VocabularyItem>> =
+        dao.observeVocabulary(limit).map { list -> list.map { it.toDomain() } }
+    val vocabularyFlow: Flow<List<VocabularyItem>> = vocabularyFlow()
+
+    fun breedingEventsFlow(limit: Int = DEFAULT_QUERY_LIMIT): Flow<List<BreedingEvent>> =
+        dao.observeBreedingEvents(limit).map { list -> list.map { it.toDomain() } }
+    val breedingEventsFlow: Flow<List<BreedingEvent>> = breedingEventsFlow()
 
     suspend fun upsertBird(bird: Bird) = dao.upsertBird(bird.toEntity())
     suspend fun deleteBirdCascade(birdId: String) = dao.deleteBirdCascade(birdId)
@@ -25,22 +59,41 @@ class ParrotRepository(private val dao: ParrotDao) {
     suspend fun upsertWeight(entry: WeightEntry) = dao.upsertWeight(entry.toEntity())
     suspend fun deleteWeight(id: String) = dao.deleteWeightById(id)
 
+    suspend fun findCareLog(birdId: String, date: String, type: CareType): CareLog? =
+        dao.findCareLog(birdId, date, type.name)?.toDomain()
+
     suspend fun upsertCareLog(log: CareLog) = dao.upsertCareLog(log.toEntity())
     suspend fun deleteCareLogById(id: String) = dao.deleteCareLogById(id)
     suspend fun deleteCareLogByBirdDateType(birdId: String, date: String, type: CareType) =
         dao.deleteCareLogByBirdDateType(birdId, date, type.name)
 
     suspend fun upsertReminder(reminder: Reminder) = dao.upsertReminder(reminder.toEntity())
-    suspend fun deleteReminder(id: String) {
-        dao.deleteCompletionsByReminder(id)
-        dao.deleteReminderById(id)
-    }
+    suspend fun deleteReminder(id: String) = dao.deleteReminderWithCompletions(id)
 
     suspend fun upsertCompletion(completion: ReminderCompletion) = dao.upsertCompletion(completion.toEntity())
     suspend fun deleteCompletionForOccurrence(reminderId: String, occurrenceDate: String) =
         dao.deleteCompletionForOccurrence(reminderId, occurrenceDate)
 
+    suspend fun markOccurrenceDoneWithCareLogs(completion: ReminderCompletion, careLogs: List<CareLog>) =
+        dao.markOccurrenceDoneWithCareLogs(
+            completion = completion.toEntity(),
+            careLogs = careLogs.map { it.toEntity() }
+        )
+
     suspend fun upsertVetVisit(visit: VetVisit) = dao.upsertVetVisit(visit.toEntity())
+    suspend fun saveVetVisitBundle(
+        visit: VetVisit,
+        followUpReminder: Reminder?,
+        newOrders: List<VetOrder>
+    ) = dao.saveVetVisitBundle(
+        visit = visit.toEntity(),
+        followUpReminder = followUpReminder?.toEntity(),
+        newOrders = newOrders.map { it.toEntity() }
+    )
+
+    suspend fun getVetOrderInstructionsByVisit(visitId: String): List<String> =
+        dao.getVetOrderInstructionsByVisit(visitId)
+
     suspend fun deleteVetVisit(id: String) = dao.deleteVetVisitById(id)
 
     suspend fun upsertVetOrder(order: VetOrder) = dao.upsertVetOrder(order.toEntity())
@@ -76,15 +129,17 @@ class ParrotRepository(private val dao: ParrotDao) {
         training: List<TrainingSession>,
         vetOrders: List<VetOrder> = emptyList()
     ) {
-        dao.insertBirds(birds.map { it.toEntity() })
-        dao.insertWeights(weights.map { it.toEntity() })
-        dao.insertCareLogs(careLogs.map { it.toEntity() })
-        dao.insertReminders(reminders.map { it.toEntity() })
-        dao.insertVetVisits(vetVisits.map { it.toEntity() })
-        if (vetOrders.isNotEmpty()) dao.insertVetOrders(vetOrders.map { it.toEntity() })
-        dao.insertMedications(medications.map { it.toEntity() })
-        dao.insertVocabulary(vocabulary.map { it.toEntity() })
-        dao.insertTrainingSessions(training.map { it.toEntity() })
+        dao.insertSeedBundle(
+            birds = birds.map { it.toEntity() },
+            weights = weights.map { it.toEntity() },
+            careLogs = careLogs.map { it.toEntity() },
+            reminders = reminders.map { it.toEntity() },
+            vetVisits = vetVisits.map { it.toEntity() },
+            vetOrders = vetOrders.map { it.toEntity() },
+            medications = medications.map { it.toEntity() },
+            vocabulary = vocabulary.map { it.toEntity() },
+            training = training.map { it.toEntity() }
+        )
     }
 
     suspend fun getAllSnapshot(): DatabaseSnapshot = DatabaseSnapshot(

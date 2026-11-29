@@ -23,6 +23,7 @@ data class PremiumLimits(
 object PremiumService {
     const val PREMIUM_PRICE_TEXT = "۹۹٬۰۰۰ تومان"
     const val PREMIUM_SKU = "premium_full"
+    const val OFFLINE_GRACE_MS = 7L * 24L * 60L * 60L * 1000L
 
     fun limitsFor(isPremium: Boolean): PremiumLimits {
         return if (isPremium) {

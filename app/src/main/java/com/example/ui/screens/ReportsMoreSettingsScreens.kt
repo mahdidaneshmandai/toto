@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultRegistry
@@ -29,6 +30,7 @@ import com.example.BuildConfig
 import com.example.billing.BillingUiState
 import com.example.data.model.DarkModePref
 import com.example.data.staticdata.SpeciesData
+import com.example.domain.service.BackupService
 import com.example.domain.service.PremiumService
 import com.example.domain.service.WeightService
 import com.example.notifications.NotificationService
@@ -40,7 +42,10 @@ import com.example.ui.viewmodel.AppViewModel
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // صفحه گزارش دامپزشکی A4 (چاپ PDF) و پشتیبان‌گیری/بازیابی JSON (ویژه)
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,12 +73,23 @@ fun ReportsScreen(
         if (uri != null) {
             scope.launch {
                 try {
-                    val zipBytes = viewModel.buildBackupZipBytes()
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(zipBytes)
+                    val zipBytes = withContext(Dispatchers.IO) {
+                        viewModel.buildBackupZipBytes().also { bytes ->
+                            val out = context.contentResolver.openOutputStream(uri)
+                                ?: throw IllegalStateException("Cannot open output stream")
+                            out.use {
+                                it.write(bytes)
+                                it.flush()
+                            }
+                        }
                     }
-                    viewModel.showToast("فایل پشتیبان ZIP با موفقیت ذخیره شد.")
-                } catch (_: Exception) {
+                    if (zipBytes.isNotEmpty()) {
+                        viewModel.showToast("فایل پشتیبان ZIP با موفقیت ذخیره شد.")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ReportsScreen", "Failed exporting backup ZIP", e)
                     viewModel.showToast("خطا در ذخیره فایل پشتیبان.")
                 }
             }
@@ -84,15 +100,24 @@ fun ReportsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes != null && bytes.isNotEmpty()) {
-                    pendingRestoreBytes = bytes
-                } else {
-                    viewModel.showToast("فایل انتخاب‌شده خالی است.")
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use {
+                            BackupService.readBoundedStream(it)
+                        }
+                    }
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        pendingRestoreBytes = bytes
+                    } else {
+                        viewModel.showToast("فایل انتخاب‌شده خالی است.")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ReportsScreen", "Failed reading backup file", e)
+                    viewModel.showToast("خطا در خواندن فایل انتخاب‌شده.")
                 }
-            } catch (_: Exception) {
-                viewModel.showToast("خطا در خواندن فایل انتخاب‌شده.")
             }
         }
     }

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- زمان‌بندی مجدد یادآورها پس از راه‌اندازی مجدد گوشی -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- زمان‌بندی دقیق یادآور دارو و تغذیه پرنده با جایگزین ایمن در صورت لغو توسط کاربر -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- شناسایی فروشگاه‌های رسمی (کافه‌بازار و مایکت) در اندروید ۱۱ به بالا بدون مجوز اضافه -->
     <queries>
@@ -61,6 +63,7 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.activity.result.ActivityResultRegistry
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,22 +11,19 @@ import com.example.ParrotYarApp
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
 import com.example.billing.BillingGateway
-import com.example.billing.BillingPurchaseResult
-import com.example.billing.BillingQueryResult
 import com.example.billing.BillingUiState
 import com.example.billing.PoolakeyBillingGateway
 import com.example.data.model.*
-import com.example.data.staticdata.SpeciesData
-import com.example.domain.service.*
-import com.example.notifications.NotificationService
-import com.example.security.InputSanitizer
+import com.example.domain.service.PremiumLimits
+import com.example.domain.service.PremiumService
+import com.example.domain.service.TodayOccurrence
+import com.example.domain.usecase.*
 import com.example.security.IntegrityReport
-import com.example.security.LicenseVerificationResult
 import com.example.security.SecurityIntegrityManager
-import com.example.util.JalaliUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 // وضعیت جامع و واکنش‌گرای برنامه طوطی‌یار
 data class ParrotUiState(
@@ -47,15 +45,27 @@ data class ParrotUiState(
     val limits: PremiumLimits get() = PremiumService.limitsFor(settings.isPremium)
 }
 
-// ویومدل مرکزی با مدیریت کامل خطاها، امنیت اجرا و عملیات دیتابیس در پس‌زمینه
+// ویومدل مرکزی جهت هماهنگی UseCaseها، وضعیت UI و مدیریت ایمن خطاها
 class AppViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        private const val TAG = "AppViewModel"
+    }
 
     private val app = application as ParrotYarApp
     private val repository = app.repository
     private val settingsStore = app.settingsStore
-    private val magazineService by lazy { ParrotMagazineService(repository) }
+
+    val birdsUseCase = BirdsUseCase(app, repository, settingsStore)
+    val healthUseCase = HealthUseCase(app, repository)
+    val remindersUseCase = RemindersUseCase(app, repository)
+    val weightUseCase = WeightUseCase(repository)
+    val settingsPremiumUseCase = SettingsPremiumUseCase(app, repository, settingsStore)
+    val magazineUseCase = MagazineUseCase(ParrotMagazineService(repository))
+
     private var billingGateway: BillingGateway = PoolakeyBillingGateway(app)
     private var rsaKeyForBilling: String = BuildConfig.STORE_RSA_PUBLIC_KEY
+    private var billingCollectorJob: Job? = null
 
     private val _billingState = MutableStateFlow(billingGateway.billingState.value)
     val billingState: StateFlow<BillingUiState> = _billingState.asStateFlow()
@@ -63,58 +73,76 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _integrityReport = MutableStateFlow(SecurityIntegrityManager.verifyEnvironment(app))
     val integrityReport: StateFlow<IntegrityReport> = _integrityReport.asStateFlow()
 
-    fun recheckIntegrity() {
-        _integrityReport.value = SecurityIntegrityManager.verifyEnvironment(app)
-    }
-
     private val _magazineState = MutableStateFlow<MagazineUiState>(MagazineUiState.Idle)
     val magazineState: StateFlow<MagazineUiState> = _magazineState.asStateFlow()
 
+    private val _uiError = MutableStateFlow<UiError?>(null)
+    val uiError: StateFlow<UiError?> = _uiError.asStateFlow()
+
+    private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
+
     init {
-        viewModelScope.launch {
-            billingGateway.billingState.collect { st ->
-                _billingState.value = st
+        observeBillingGateway(billingGateway)
+        launchSafe {
+            val cachedState = magazineUseCase.loadInitialCachedState()
+            if (cachedState != null && _magazineState.value is MagazineUiState.Idle) {
+                _magazineState.value = cachedState
             }
         }
-        viewModelScope.launch {
-            val cached = magazineService.getCachedEdition()
-            if (cached != null && _magazineState.value is MagazineUiState.Idle) {
-                val (cachedDate, articles) = cached
-                val today = JalaliUtils.todayISO()
-                _magazineState.value = MagazineUiState.Success(
-                    articles = articles,
-                    dateISO = cachedDate,
-                    fromCache = true,
-                    isStale = cachedDate != today
-                )
-            }
+        launchSafe {
+            settingsPremiumUseCase.verifyStartupEntitlement(billingGateway, rsaKeyForBilling)
         }
-        restorePurchases(isUserTriggered = false)
     }
 
-    internal fun setBillingGatewayForTest(gateway: BillingGateway, rsaPublicKey: String) {
-        billingGateway.disconnect()
-        billingGateway = gateway
-        rsaKeyForBilling = rsaPublicKey
-        viewModelScope.launch {
+    private fun observeBillingGateway(gateway: BillingGateway) {
+        billingCollectorJob?.cancel()
+        billingCollectorJob = viewModelScope.launch {
             gateway.billingState.collect { st ->
                 _billingState.value = st
             }
         }
     }
 
+    internal fun setBillingGatewayForTest(gateway: BillingGateway, rsaPublicKey: String) {
+        billingGateway.disconnect()
+        billingGateway = gateway
+        rsaKeyForBilling = rsaPublicKey
+        observeBillingGateway(gateway)
+    }
+
     override fun onCleared() {
+        billingCollectorJob?.cancel()
         billingGateway.disconnect()
         super.onCleared()
     }
 
-    private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val toastMessages: SharedFlow<String> = _toastMessages.asSharedFlow()
+    fun recheckIntegrity() {
+        _integrityReport.value = SecurityIntegrityManager.verifyEnvironment(app)
+    }
 
-    fun loadDailyMagazine(forceRefresh: Boolean = false) {
-        viewModelScope.launch {
-            _magazineState.value = MagazineUiState.Loading
-            _magazineState.value = magazineService.fetchDailyMagazine(forceRefresh = forceRefresh)
+    fun clearUiError() {
+        _uiError.value = null
+    }
+
+    fun showToast(message: String) {
+        _toastMessages.tryEmit(message)
+    }
+
+    internal fun launchSafe(successMsg: String? = null, block: suspend () -> Unit): Job {
+        return viewModelScope.launch {
+            try {
+                block()
+                _uiError.value = null
+                if (successMsg != null) showToast(successMsg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Unhandled operation error", e)
+                val mapped = UiError.fromThrowable(e)
+                _uiError.value = mapped
+                showToast(mapped.userMessageFa)
+            }
         }
     }
 
@@ -173,114 +201,63 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = ParrotUiState()
     )
 
-    fun showToast(message: String) {
-        _toastMessages.tryEmit(message)
-    }
-
-    private fun launchSafe(successMsg: String? = null, block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-                if (successMsg != null) showToast(successMsg)
-            } catch (e: Exception) {
-                showToast(e.message?.takeIf { it.isNotBlank() } ?: "خطایی در ذخیره‌سازی رخ داد.")
-            }
+    // مجله علمی
+    fun loadDailyMagazine(forceRefresh: Boolean = false) {
+        launchSafe {
+            _magazineState.value = MagazineUiState.Loading
+            _magazineState.value = magazineUseCase.refreshDailyMagazine(forceRefresh)
         }
     }
 
-    // انتخاب پرنده فعال در TopBar
+    // پرنده‌ها و داده‌های نمونه
     fun selectBird(birdId: String) {
-        launchSafe { settingsStore.setSelectedBirdId(birdId) }
+        launchSafe { birdsUseCase.selectBird(birdId) }
     }
 
-    // تکمیل آنبوردینگ
     fun completeOnboarding() {
-        launchSafe { settingsStore.setOnboardingDone(true) }
+        launchSafe { settingsPremiumUseCase.completeOnboarding() }
     }
 
-    // بارگذاری داده‌های نمونه
     fun loadDemoData(finishOnboarding: Boolean = false) {
         launchSafe("داده‌های نمونه با موفقیت بارگذاری شد.") {
-            val firstBirdId = SeedService.loadDemoData(repository)
-            settingsStore.setDemoDataLoaded(true)
-            settingsStore.setSelectedBirdId(firstBirdId)
-            if (finishOnboarding) settingsStore.setOnboardingDone(true)
-            val reminders = repository.getAllSnapshot().reminders
-            val notifEnabled = uiState.value.settings.notificationsEnabled
-            reminders.forEach { NotificationService.scheduleNative(app, it, notifEnabled) }
+            birdsUseCase.loadDemoData(finishOnboarding, uiState.value.settings.notificationsEnabled)
         }
     }
 
-    // حذف داده‌های نمونه
     fun clearDemoData() {
-        launchSafe("داده‌های نمونه حذف شدند.") {
-            repository.clearDemoData()
-            settingsStore.setDemoDataLoaded(false)
-        }
+        launchSafe("داده‌های نمونه حذف شدند.") { birdsUseCase.clearDemoData() }
     }
 
-    // افزودن یا ویرایش پروفایل پرنده
     fun saveBird(bird: Bird, isNew: Boolean, onSaved: (String) -> Unit = {}) {
         launchSafe(if (isNew) "پرنده جدید اضافه شد." else "اطلاعات پرنده به‌روزرسانی شد.") {
-            val finalBird = if (bird.id.isBlank()) bird.copy(id = UUID.randomUUID().toString()) else bird
-            repository.upsertBird(finalBird)
-            settingsStore.setSelectedBirdId(finalBird.id)
-            settingsStore.setOnboardingDone(true)
-            onSaved(finalBird.id)
+            val savedId = birdsUseCase.saveBird(bird, isNew)
+            onSaved(savedId)
         }
     }
 
-    // حذف آبشاری پرنده و تمام سوابق مرتبط
     fun deleteBird(birdId: String) {
         launchSafe("پروفایل پرنده و تمام سوابق آن حذف شد.") {
-            val birdReminders = uiState.value.reminders.filter { it.birdId == birdId }
-            birdReminders.forEach { NotificationService.cancelReminder(app, it.id) }
-            repository.deleteBirdCascade(birdId)
-            val remaining = uiState.value.birds.firstOrNull { it.id != birdId }
-            settingsStore.setSelectedBirdId(remaining?.id)
+            birdsUseCase.deleteBird(birdId, uiState.value.birds, uiState.value.reminders)
         }
     }
 
-    // ثبت یا ویرایش وزن
+    // وزن‌ها
     fun saveWeight(entry: WeightEntry, replaceExistingSameDayId: String? = null) {
-        launchSafe("وزن پرنده ثبت شد.") {
-            val id = replaceExistingSameDayId ?: entry.id.ifBlank { UUID.randomUUID().toString() }
-            repository.upsertWeight(entry.copy(id = id))
-        }
+        launchSafe("وزن پرنده ثبت شد.") { weightUseCase.saveWeight(entry, replaceExistingSameDayId) }
     }
 
     fun deleteWeight(id: String) {
-        launchSafe("رکورد وزن حذف شد.") { repository.deleteWeight(id) }
+        launchSafe("رکورد وزن حذف شد.") { weightUseCase.deleteWeight(id) }
     }
 
-    // تغییر وضعیت دکمه‌های مراقبت روزانه (یک ضربه برای ثبت یا حذف در تاریخ انتخابی)
+    // مراقبت روزانه
     fun toggleCareLog(birdId: String, dateISO: String, type: CareType) {
         launchSafe {
-            val existing = uiState.value.careLogs.firstOrNull {
-                it.birdId == birdId && it.date == dateISO && it.type == type
-            }
-            if (existing != null) {
-                repository.deleteCareLogById(existing.id)
-                showToast("مورد «${type.labelFa}» حذف شد.")
-            } else {
-                repository.upsertCareLog(
-                    CareLog(
-                        id = UUID.randomUUID().toString(),
-                        birdId = birdId,
-                        date = dateISO,
-                        type = type
-                    )
-                )
-                if (type.isWarning) {
-                    showToast("علامت هشدار «${type.labelFa}» ثبت شد؛ لطفاً وضعیت پرنده را با دامپزشک بررسی کنید.")
-                } else {
-                    showToast("«${type.labelFa}» ثبت شد.")
-                }
-            }
+            val msg = healthUseCase.toggleCareLog(birdId, dateISO, type)
+            showToast(msg)
         }
     }
 
-    // ثبت مراقبت روزانه با یادداشت یا عکس (فشار طولانی)
     fun saveCareLogWithDetails(
         birdId: String,
         dateISO: String,
@@ -289,333 +266,148 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         photo: String?
     ) {
         launchSafe("جزئیات مراقبت ذخیره شد.") {
-            val existing = uiState.value.careLogs.firstOrNull {
-                it.birdId == birdId && it.date == dateISO && it.type == type
-            }
-            val item = CareLog(
-                id = existing?.id ?: UUID.randomUUID().toString(),
-                birdId = birdId,
-                date = dateISO,
-                type = type,
-                note = note?.trim()?.ifBlank { null },
-                photo = photo,
-                createdAt = existing?.createdAt ?: System.currentTimeMillis()
-            )
-            repository.upsertCareLog(item)
+            healthUseCase.saveCareLogWithDetails(birdId, dateISO, type, note, photo)
         }
     }
 
     fun deleteCareLog(id: String) {
-        launchSafe("مورد مراقبت حذف شد.") { repository.deleteCareLogById(id) }
+        launchSafe("مورد مراقبت حذف شد.") { healthUseCase.deleteCareLog(id) }
     }
 
-    // محاسبه زنجیره روزهای پیاپی تغذیه/آب برای پرنده
-    fun computeCareStreak(birdId: String): Int {
-        val loggedDates = uiState.value.careLogs
-            .filter { it.birdId == birdId && (it.type == CareType.FED || it.type == CareType.WATER) }
-            .map { it.date }
-            .toSet()
-        if (loggedDates.isEmpty()) return 0
-        var streak = 0
-        var checkDate = JalaliUtils.todayISO()
-        if (checkDate !in loggedDates) {
-            val yesterday = JalaliUtils.addDaysISO(checkDate, -1)
-            if (yesterday in loggedDates) checkDate = yesterday else return 0
-        }
-        while (checkDate in loggedDates) {
-            streak++
-            checkDate = JalaliUtils.addDaysISO(checkDate, -1)
-        }
-        return streak
-    }
+    fun computeCareStreak(birdId: String): Int =
+        healthUseCase.computeCareStreak(birdId, uiState.value.careLogs)
 
-    // ذخیره و زمان‌بندی یادآور
+    // یادآورها
     fun saveReminder(reminder: Reminder, onSaved: () -> Unit = {}) {
         launchSafe("یادآور ذخیره شد.") {
-            val finalReminder = if (reminder.id.isBlank()) {
-                reminder.copy(id = UUID.randomUUID().toString())
-            } else reminder
-            repository.upsertReminder(finalReminder)
-            NotificationService.scheduleNative(app, finalReminder, uiState.value.settings.notificationsEnabled)
+            remindersUseCase.saveReminder(reminder, uiState.value.settings.notificationsEnabled)
             onSaved()
         }
     }
 
     fun toggleReminderActive(reminder: Reminder) {
         launchSafe {
-            val updated = reminder.copy(active = !reminder.active)
-            repository.upsertReminder(updated)
-            NotificationService.scheduleNative(app, updated, uiState.value.settings.notificationsEnabled)
+            remindersUseCase.toggleReminderActive(reminder, uiState.value.settings.notificationsEnabled)
         }
     }
 
     fun deleteReminder(id: String) {
-        launchSafe("یادآور حذف شد.") {
-            NotificationService.cancelReminder(app, id)
-            repository.deleteReminder(id)
-        }
+        launchSafe("یادآور حذف شد.") { remindersUseCase.deleteReminder(id) }
     }
 
-    // انجام شدن یادآور امروز + ایجاد خودکار لاگ مراقبت متناظر
     fun markOccurrenceDone(occ: TodayOccurrence) {
-        launchSafe("انجام شد و در مراقبت روزانه ثبت گردید.") {
-            if (occ.state == OccurrenceState.DONE) {
-                repository.deleteCompletionForOccurrence(occ.reminderId, occ.occurrenceDate)
-                return@launchSafe
-            }
-            repository.upsertCompletion(
-                ReminderCompletion(
-                    id = "${occ.reminderId}_${occ.occurrenceDate}",
-                    reminderId = occ.reminderId,
-                    occurrenceDate = occ.occurrenceDate,
-                    status = CompletionStatus.DONE
-                )
-            )
-            val linkedCare = occ.kind.linkedCareType
-            if (linkedCare != null) {
-                val targetBirdIds = if (occ.birdId != null) {
-                    listOf(occ.birdId)
-                } else {
-                    uiState.value.birds.map { it.id }
-                }
-                targetBirdIds.forEach { bId ->
-                    val alreadyLogged = uiState.value.careLogs.any {
-                        it.birdId == bId && it.date == occ.occurrenceDate && it.type == linkedCare
-                    }
-                    if (!alreadyLogged) {
-                        repository.upsertCareLog(
-                            CareLog(
-                                id = UUID.randomUUID().toString(),
-                                birdId = bId,
-                                date = occ.occurrenceDate,
-                                type = linkedCare,
-                                note = "ثبت خودکار از یادآور: ${occ.title}"
-                            )
-                        )
-                    }
-                }
-            }
+        launchSafe {
+            val markedDone = remindersUseCase.markOccurrenceDone(occ, uiState.value.birds)
+            if (markedDone) showToast("انجام شد و در مراقبت روزانه ثبت گردید.")
         }
     }
 
-    // تعویق یادآور به ۱۰ دقیقه یا ۱ ساعت بعد
     fun snoozeOccurrence(occ: TodayOccurrence, minutes: Int) {
         launchSafe("یادآور به ${com.example.util.PersianDigits.toFa(minutes)} دقیقه بعد موکول شد.") {
-            val until = System.currentTimeMillis() + minutes * 60_000L
-            repository.upsertCompletion(
-                ReminderCompletion(
-                    id = "${occ.reminderId}_${occ.occurrenceDate}",
-                    reminderId = occ.reminderId,
-                    occurrenceDate = occ.occurrenceDate,
-                    status = CompletionStatus.SNOOZED,
-                    snoozeUntil = until
-                )
-            )
-            if (uiState.value.settings.notificationsEnabled) {
-                NotificationService.scheduleSnooze(
-                    context = app,
-                    reminderId = occ.reminderId,
-                    occurrenceDate = occ.occurrenceDate,
-                    title = occ.title,
-                    body = "یادآور ${occ.kind.labelFa} در طوطی‌یار",
-                    minutes = minutes
-                )
-            }
+            remindersUseCase.snoozeOccurrence(occ, minutes, uiState.value.settings.notificationsEnabled)
         }
     }
 
-    // ویزیت دامپزشک + ساخت خودکار یادآور پیگیری و تبدیل توصیه‌ها به چک‌لیست دستورات
+    // سلامت، ویزیت، دستورات دامپزشک، دارو، آموزش، تولیدمثل
     fun saveVetVisit(
         visit: VetVisit,
         autoCreateFollowUpReminder: Boolean = true,
         createOrderLinesFromVetOrders: Boolean = true
     ) {
         launchSafe("سابقه ویزیت و توصیه‌های دامپزشکی ذخیره شد.") {
-            val finalVisit = if (visit.id.isBlank()) visit.copy(id = UUID.randomUUID().toString()) else visit
-            repository.upsertVetVisit(finalVisit)
-
-            // اگر برای تاریخ ویزیت وزنی در مطب ثبت شده باشد، در تاریخچه وزن هم قابل ثبت است؟
-            // برای جلوگیری از تداخل با توزین صبحگاهی، وزن مطب را جداگانه در پرونده ویزیت نگه می‌داریم.
-            val nextDate = finalVisit.nextVisitDate
-            if (autoCreateFollowUpReminder && !nextDate.isNullOrBlank() && InputSanitizer.isValidIsoDate(nextDate)) {
-                val followUp = Reminder(
-                    id = "vet_followup_${finalVisit.id}",
-                    birdId = finalVisit.birdId,
-                    kind = ReminderKind.VET,
-                    title = "مراجعه بعدی دامپزشک (${finalVisit.clinic ?: finalVisit.reason})",
-                    time = "10:00",
-                    startDate = nextDate,
-                    repeat = RepeatType.NONE,
-                    active = true
-                )
-                repository.upsertReminder(followUp)
-                NotificationService.scheduleNative(app, followUp, uiState.value.settings.notificationsEnabled)
-            }
-
-            if (createOrderLinesFromVetOrders && !finalVisit.vetOrders.isNullOrBlank()) {
-                val lines = finalVisit.vetOrders
-                    .split('\n', '؛')
-                    .map { it.trim().trimStart('-', '•', '*') .trim() }
-                    .filter { it.length >= 3 }
-                val existingOrdersForVisit = uiState.value.vetOrders
-                    .filter { it.visitId == finalVisit.id }
-                    .map { it.instruction }
-                    .toSet()
-                lines.forEach { line ->
-                    if (line !in existingOrdersForVisit) {
-                        repository.upsertVetOrder(
-                            VetOrder(
-                                id = UUID.randomUUID().toString(),
-                                birdId = finalVisit.birdId,
-                                visitId = finalVisit.id,
-                                instruction = line,
-                                category = VetOrderCategory.GENERAL,
-                                dueDate = finalVisit.nextVisitDate,
-                                completed = false
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun deleteVetVisit(id: String) {
-        launchSafe("ویزیت حذف شد.") { repository.deleteVetVisit(id) }
-    }
-
-    // دستورات و توصیه‌های دامپزشک
-    fun saveVetOrder(order: VetOrder) {
-        launchSafe("توصیه دامپزشک ذخیره شد.") {
-            repository.upsertVetOrder(
-                if (order.id.isBlank()) order.copy(id = UUID.randomUUID().toString()) else order
+            healthUseCase.saveVetVisit(
+                visit = visit,
+                autoCreateFollowUpReminder = autoCreateFollowUpReminder,
+                createOrderLinesFromVetOrders = createOrderLinesFromVetOrders,
+                notificationsEnabled = uiState.value.settings.notificationsEnabled
             )
         }
     }
 
+    fun deleteVetVisit(id: String) {
+        launchSafe("ویزیت حذف شد.") { healthUseCase.deleteVetVisit(id) }
+    }
+
+    fun saveVetOrder(order: VetOrder) {
+        launchSafe("توصیه دامپزشک ذخیره شد.") { healthUseCase.saveVetOrder(order) }
+    }
+
     fun toggleVetOrderCompleted(order: VetOrder) {
         launchSafe {
-            val updated = order.copy(completed = !order.completed)
-            repository.upsertVetOrder(updated)
+            val updated = healthUseCase.toggleVetOrderCompleted(order)
             showToast(if (updated.completed) "توصیه دامپزشک انجام شد." else "توصیه به فهرست پیگیری بازگشت.")
         }
     }
 
     fun deleteVetOrder(id: String) {
-        launchSafe("دستور دامپزشک حذف شد.") { repository.deleteVetOrder(id) }
+        launchSafe("دستور دامپزشک حذف شد.") { healthUseCase.deleteVetOrder(id) }
     }
 
-    // داروها
     fun saveMedication(med: Medication) {
-        launchSafe("برنامه دارویی ذخیره شد.") {
-            repository.upsertMedication(
-                if (med.id.isBlank()) med.copy(id = UUID.randomUUID().toString()) else med
-            )
-        }
+        launchSafe("برنامه دارویی ذخیره شد.") { healthUseCase.saveMedication(med) }
     }
 
     fun deleteMedication(id: String) {
-        launchSafe("دارو حذف شد.") { repository.deleteMedication(id) }
+        launchSafe("دارو حذف شد.") { healthUseCase.deleteMedication(id) }
     }
 
-    // آموزش و دایره لغات
     fun saveTrainingSession(session: TrainingSession) {
-        launchSafe("جلسه آموزش ثبت شد.") {
-            repository.upsertTrainingSession(
-                if (session.id.isBlank()) session.copy(id = UUID.randomUUID().toString()) else session
-            )
-        }
+        launchSafe("جلسه آموزش ثبت شد.") { healthUseCase.saveTrainingSession(session) }
     }
 
     fun deleteTrainingSession(id: String) {
-        launchSafe("جلسه آموزش حذف شد.") { repository.deleteTrainingSession(id) }
+        launchSafe("جلسه آموزش حذف شد.") { healthUseCase.deleteTrainingSession(id) }
     }
 
     fun saveVocabulary(item: VocabularyItem) {
-        launchSafe("کلمه جدید به دایره لغات اضافه شد.") {
-            repository.upsertVocabulary(
-                if (item.id.isBlank()) item.copy(id = UUID.randomUUID().toString()) else item
-            )
-        }
+        launchSafe("کلمه جدید به دایره لغات اضافه شد.") { healthUseCase.saveVocabulary(item) }
     }
 
     fun deleteVocabulary(id: String) {
-        launchSafe("کلمه حذف شد.") { repository.deleteVocabulary(id) }
+        launchSafe("کلمه حذف شد.") { healthUseCase.deleteVocabulary(id) }
     }
 
-    // تولیدمثل
     fun saveBreedingEvent(event: BreedingEvent) {
-        launchSafe("رویداد تولیدمثل ثبت شد.") {
-            repository.upsertBreedingEvent(
-                if (event.id.isBlank()) event.copy(id = UUID.randomUUID().toString()) else event
-            )
-        }
+        launchSafe("رویداد تولیدمثل ثبت شد.") { healthUseCase.saveBreedingEvent(event) }
     }
 
     fun deleteBreedingEvent(id: String) {
-        launchSafe("رویداد حذف شد.") { repository.deleteBreedingEvent(id) }
+        launchSafe("رویداد حذف شد.") { healthUseCase.deleteBreedingEvent(id) }
     }
 
-    // تنظیمات و نسخه ویژه
+    // تنظیمات، نسخه ویژه و پشتیبان
     fun setDarkMode(mode: DarkModePref) {
-        launchSafe { settingsStore.setDarkMode(mode) }
+        launchSafe { settingsPremiumUseCase.setDarkMode(mode) }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
         launchSafe {
-            settingsStore.setNotificationsEnabled(enabled)
-            uiState.value.reminders.forEach { NotificationService.scheduleNative(app, it, enabled) }
+            settingsPremiumUseCase.setNotificationsEnabled(enabled, uiState.value.reminders)
         }
     }
 
-    // فعال‌سازی آزمایشی نسخه ویژه فقط در بیلد Debug مجاز است و در نسخه انتشار قفل است
     fun toggleDevPremium() {
-        if (!BuildConfig.DEBUG) return
         launchSafe {
-            val next = !uiState.value.settings.isPremium
-            settingsStore.setPremium(next, storeId = "debug_dev", purchaseToken = "debug_only")
-            showToast(if (next) "حالت ویژه آزمایشی فعال شد!" else "حالت رایگان فعال شد.")
+            val next = settingsPremiumUseCase.toggleDevPremium(uiState.value.settings.isPremium)
+            if (next != null) {
+                showToast(if (next) "حالت ویژه آزمایشی فعال شد!" else "حالت رایگان فعال شد.")
+            }
         }
     }
 
     fun refreshPremiumCatalog() {
-        viewModelScope.launch {
-            billingGateway.fetchProductDetails(PremiumService.PREMIUM_SKU)
-        }
+        launchSafe { billingGateway.fetchProductDetails(PremiumService.PREMIUM_SKU) }
     }
 
     fun restorePurchases(isUserTriggered: Boolean = true) {
-        viewModelScope.launch {
-            when (val res = billingGateway.queryOwnedPurchases()) {
-                is BillingQueryResult.Success -> {
-                    val matched = res.purchases.firstOrNull { it.productId == PremiumService.PREMIUM_SKU && it.isPurchased }
-                    if (matched != null) {
-                        when (val verified = PremiumService.verifyStorePurchaseRecord(
-                            record = matched,
-                            expectedPayload = null,
-                            rsaPublicKey = rsaKeyForBilling
-                        )) {
-                            is LicenseVerificationResult.Verified -> {
-                                settingsStore.setPremium(
-                                    premium = true,
-                                    storeId = verified.storeName,
-                                    purchaseToken = verified.purchaseToken
-                                )
-                                if (isUserTriggered) {
-                                    showToast("نسخه ویژه شما با موفقیت بازیابی و فعال شد.")
-                                }
-                            }
-                            is LicenseVerificationResult.Failed -> {
-                                if (isUserTriggered) showToast(verified.reasonFa)
-                            }
-                        }
-                    } else if (isUserTriggered) {
-                        showToast("خرید فعالی برای این حساب در کافه‌بازار یافت نشد.")
-                    }
-                }
-                is BillingQueryResult.Error -> {
-                    if (isUserTriggered) showToast(res.messageFa)
-                }
+        launchSafe {
+            val outcome = settingsPremiumUseCase.restorePurchases(
+                billingGateway = billingGateway,
+                rsaPublicKey = rsaKeyForBilling,
+                isUserTriggered = isUserTriggered
+            )
+            if (isUserTriggered && outcome.messageFa != null) {
+                showToast(outcome.messageFa)
             }
         }
     }
@@ -625,54 +417,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("امکان باز کردن صفحه پرداخت در این وضعیت وجود ندارد.")
             return
         }
-        viewModelScope.launch {
-            val nonce = UUID.randomUUID().toString()
-            when (val result = billingGateway.purchaseProduct(registry, PremiumService.PREMIUM_SKU, nonce)) {
-                is BillingPurchaseResult.Success -> {
-                    when (val verified = PremiumService.verifyStorePurchaseRecord(
-                        record = result.record,
-                        expectedPayload = nonce,
-                        rsaPublicKey = rsaKeyForBilling
-                    )) {
-                        is LicenseVerificationResult.Verified -> {
-                            settingsStore.setPremium(
-                                premium = true,
-                                storeId = verified.storeName,
-                                purchaseToken = verified.purchaseToken
-                            )
-                            showToast("خرید نسخه ویژه با موفقیت تایید و فعال شد.")
-                        }
-                        is LicenseVerificationResult.Failed -> {
-                            showToast(verified.reasonFa)
-                        }
-                    }
-                }
-                BillingPurchaseResult.Cancelled -> {
-                    showToast("پرداخت توسط شما لغو شد.")
-                }
-                is BillingPurchaseResult.Error -> {
-                    showToast(result.messageFa)
-                    if (result.messageFa.contains("بازیابی")) {
-                        restorePurchases(isUserTriggered = true)
-                    }
-                }
-            }
+        launchSafe {
+            val outcome = settingsPremiumUseCase.purchasePremium(
+                billingGateway = billingGateway,
+                registry = registry,
+                rsaPublicKey = rsaKeyForBilling
+            )
+            if (outcome.messageFa != null) showToast(outcome.messageFa)
+            if (outcome.shouldTriggerRestore) restorePurchases(isUserTriggered = true)
         }
     }
 
-    // پشتیبان‌گیری ZIP (شامل manifest، data.json، عکس‌های جداگانه و بررسی SHA-256) و پشتیبانی از JSON قدیمی
-    suspend fun buildBackupJson(): String = BackupService.exportJson(repository)
+    suspend fun buildBackupJson(): String = settingsPremiumUseCase.exportJson()
 
-    suspend fun buildBackupZipBytes(): ByteArray = BackupService.exportZipBytes(repository)
+    suspend fun buildBackupZipBytes(): ByteArray = settingsPremiumUseCase.exportZipBytes()
 
     fun restoreFromBackupBytes(bytes: ByteArray, onSuccess: () -> Unit = {}) {
         launchSafe("تمام اطلاعات با موفقیت بازیابی شد.") {
-            val snapshot = BackupService.parseBackupBytes(bytes).getOrThrow()
-            repository.restoreSnapshot(snapshot)
-            val firstBirdId = snapshot.birds.firstOrNull()?.id
-            settingsStore.setSelectedBirdId(firstBirdId)
-            val notifEnabled = uiState.value.settings.notificationsEnabled
-            snapshot.reminders.forEach { NotificationService.scheduleNative(app, it, notifEnabled) }
+            settingsPremiumUseCase.restoreBackupBytes(bytes, uiState.value.settings.notificationsEnabled)
             onSuccess()
         }
     }
@@ -681,18 +443,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         restoreFromBackupBytes(jsonText.toByteArray(Charsets.UTF_8), onSuccess)
     }
 
-    // چاپ گزارش A4 پرنده
     fun printBirdReport(context: Context, bird: Bird) {
         val state = uiState.value
-        val html = ReportService.buildReportHtml(
+        settingsPremiumUseCase.printBirdReport(
+            uiContext = context,
             bird = bird,
-            weights = state.weights.filter { it.birdId == bird.id },
-            careLogs = state.careLogs.filter { it.birdId == bird.id },
-            medications = state.medications.filter { it.birdId == bird.id },
-            vetVisits = state.vetVisits.filter { it.birdId == bird.id },
-            vetOrders = state.vetOrders.filter { it.birdId == bird.id }
+            weights = state.weights,
+            careLogs = state.careLogs,
+            medications = state.medications,
+            vetVisits = state.vetVisits,
+            vetOrders = state.vetOrders
         )
-        ReportService.printReportHtml(context, bird.name, html)
     }
 }
 

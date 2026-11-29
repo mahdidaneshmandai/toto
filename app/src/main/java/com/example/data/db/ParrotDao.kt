@@ -30,6 +30,12 @@ interface ParrotDao {
     @Query("SELECT * FROM weights ORDER BY date DESC, createdAt DESC")
     fun observeAllWeights(): Flow<List<WeightEntryEntity>>
 
+    @Query("SELECT * FROM weights ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeWeights(limit: Int): Flow<List<WeightEntryEntity>>
+
+    @Query("SELECT * FROM weights WHERE birdId = :birdId ORDER BY date DESC, createdAt DESC LIMIT :limit OFFSET :offset")
+    fun observeWeightsForBirdPaged(birdId: String, limit: Int, offset: Int): Flow<List<WeightEntryEntity>>
+
     @Query("SELECT * FROM weights ORDER BY date ASC, createdAt ASC")
     suspend fun getAllWeightsOnce(): List<WeightEntryEntity>
 
@@ -48,6 +54,15 @@ interface ParrotDao {
     // مراقبت روزانه
     @Query("SELECT * FROM care_logs ORDER BY date DESC, createdAt DESC")
     fun observeAllCareLogs(): Flow<List<CareLogEntity>>
+
+    @Query("SELECT * FROM care_logs ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeCareLogs(limit: Int): Flow<List<CareLogEntity>>
+
+    @Query("SELECT * FROM care_logs WHERE birdId = :birdId ORDER BY date DESC, createdAt DESC LIMIT :limit OFFSET :offset")
+    fun observeCareLogsForBirdPaged(birdId: String, limit: Int, offset: Int): Flow<List<CareLogEntity>>
+
+    @Query("SELECT * FROM care_logs WHERE birdId = :birdId AND date = :date AND type = :type LIMIT 1")
+    suspend fun findCareLog(birdId: String, date: String, type: String): CareLogEntity?
 
     @Query("SELECT * FROM care_logs ORDER BY date DESC, createdAt DESC")
     suspend fun getAllCareLogsOnce(): List<CareLogEntity>
@@ -109,6 +124,9 @@ interface ParrotDao {
     @Query("SELECT * FROM vet_visits ORDER BY date DESC, createdAt DESC")
     fun observeAllVetVisits(): Flow<List<VetVisitEntity>>
 
+    @Query("SELECT * FROM vet_visits ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeVetVisits(limit: Int): Flow<List<VetVisitEntity>>
+
     @Query("SELECT * FROM vet_visits ORDER BY date DESC, createdAt DESC")
     suspend fun getAllVetVisitsOnce(): List<VetVisitEntity>
 
@@ -127,6 +145,12 @@ interface ParrotDao {
     // دستورات و توصیه‌های دامپزشک
     @Query("SELECT * FROM vet_orders ORDER BY completed ASC, createdAt DESC")
     fun observeAllVetOrders(): Flow<List<VetOrderEntity>>
+
+    @Query("SELECT * FROM vet_orders ORDER BY completed ASC, createdAt DESC LIMIT :limit")
+    fun observeVetOrders(limit: Int): Flow<List<VetOrderEntity>>
+
+    @Query("SELECT instruction FROM vet_orders WHERE visitId = :visitId")
+    suspend fun getVetOrderInstructionsByVisit(visitId: String): List<String>
 
     @Query("SELECT * FROM vet_orders ORDER BY completed ASC, createdAt DESC")
     suspend fun getAllVetOrdersOnce(): List<VetOrderEntity>
@@ -147,6 +171,9 @@ interface ParrotDao {
     @Query("SELECT * FROM medications ORDER BY startDate DESC, createdAt DESC")
     fun observeAllMedications(): Flow<List<MedicationEntity>>
 
+    @Query("SELECT * FROM medications ORDER BY startDate DESC, createdAt DESC LIMIT :limit")
+    fun observeMedications(limit: Int): Flow<List<MedicationEntity>>
+
     @Query("SELECT * FROM medications ORDER BY startDate DESC, createdAt DESC")
     suspend fun getAllMedicationsOnce(): List<MedicationEntity>
 
@@ -165,6 +192,9 @@ interface ParrotDao {
     // جلسات آموزش
     @Query("SELECT * FROM training_sessions ORDER BY date DESC, createdAt DESC")
     fun observeAllTrainingSessions(): Flow<List<TrainingSessionEntity>>
+
+    @Query("SELECT * FROM training_sessions ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeTrainingSessions(limit: Int): Flow<List<TrainingSessionEntity>>
 
     @Query("SELECT * FROM training_sessions ORDER BY date DESC, createdAt DESC")
     suspend fun getAllTrainingSessionsOnce(): List<TrainingSessionEntity>
@@ -185,6 +215,9 @@ interface ParrotDao {
     @Query("SELECT * FROM vocabulary ORDER BY learnedDate DESC, createdAt DESC")
     fun observeAllVocabulary(): Flow<List<VocabularyItemEntity>>
 
+    @Query("SELECT * FROM vocabulary ORDER BY learnedDate DESC, createdAt DESC LIMIT :limit")
+    fun observeVocabulary(limit: Int): Flow<List<VocabularyItemEntity>>
+
     @Query("SELECT * FROM vocabulary ORDER BY learnedDate DESC, createdAt DESC")
     suspend fun getAllVocabularyOnce(): List<VocabularyItemEntity>
 
@@ -203,6 +236,9 @@ interface ParrotDao {
     // تولیدمثل
     @Query("SELECT * FROM breeding_events ORDER BY date DESC, createdAt DESC")
     fun observeAllBreedingEvents(): Flow<List<BreedingEventEntity>>
+
+    @Query("SELECT * FROM breeding_events ORDER BY date DESC, createdAt DESC LIMIT :limit")
+    fun observeBreedingEvents(limit: Int): Flow<List<BreedingEventEntity>>
 
     @Query("SELECT * FROM breeding_events ORDER BY date DESC, createdAt DESC")
     suspend fun getAllBreedingEventsOnce(): List<BreedingEventEntity>
@@ -232,6 +268,65 @@ interface ParrotDao {
         deleteVocabularyByBird(birdId)
         deleteBreedingEventsByBird(birdId)
         deleteBirdById(birdId)
+    }
+
+    // حذف اتمی یادآور همراه با سوابق تکمیل آن
+    @Transaction
+    suspend fun deleteReminderWithCompletions(reminderId: String) {
+        deleteCompletionsByReminder(reminderId)
+        deleteReminderById(reminderId)
+    }
+
+    // درج اتمی بسته داده‌های نمونه
+    @Transaction
+    suspend fun insertSeedBundle(
+        birds: List<BirdEntity>,
+        weights: List<WeightEntryEntity>,
+        careLogs: List<CareLogEntity>,
+        reminders: List<ReminderEntity>,
+        vetVisits: List<VetVisitEntity>,
+        vetOrders: List<VetOrderEntity>,
+        medications: List<MedicationEntity>,
+        vocabulary: List<VocabularyItemEntity>,
+        training: List<TrainingSessionEntity>
+    ) {
+        if (birds.isNotEmpty()) insertBirds(birds)
+        if (weights.isNotEmpty()) insertWeights(weights)
+        if (careLogs.isNotEmpty()) insertCareLogs(careLogs)
+        if (reminders.isNotEmpty()) insertReminders(reminders)
+        if (vetVisits.isNotEmpty()) insertVetVisits(vetVisits)
+        if (vetOrders.isNotEmpty()) insertVetOrders(vetOrders)
+        if (medications.isNotEmpty()) insertMedications(medications)
+        if (vocabulary.isNotEmpty()) insertVocabulary(vocabulary)
+        if (training.isNotEmpty()) insertTrainingSessions(training)
+    }
+
+    // ذخیره اتمی ویزیت دامپزشک + یادآور پیگیری + دستورات استخراج‌شده
+    @Transaction
+    suspend fun saveVetVisitBundle(
+        visit: VetVisitEntity,
+        followUpReminder: ReminderEntity?,
+        newOrders: List<VetOrderEntity>
+    ) {
+        upsertVetVisit(visit)
+        if (followUpReminder != null) {
+            upsertReminder(followUpReminder)
+        }
+        if (newOrders.isNotEmpty()) {
+            insertVetOrders(newOrders)
+        }
+    }
+
+    // ثبت اتمی انجام یادآور + ثبت لاگ‌های مراقبت روزانه مرتبط
+    @Transaction
+    suspend fun markOccurrenceDoneWithCareLogs(
+        completion: ReminderCompletionEntity,
+        careLogs: List<CareLogEntity>
+    ) {
+        upsertCompletion(completion)
+        if (careLogs.isNotEmpty()) {
+            insertCareLogs(careLogs)
+        }
     }
 
     // حذف داده‌های نمونه بر اساس پیشوند demo_

@@ -3,6 +3,7 @@ package com.example.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
@@ -11,25 +12,20 @@ import com.example.data.model.CareLog
 import com.example.data.model.CompletionStatus
 import com.example.data.model.ReminderCompletion
 import com.example.util.JalaliUtils
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.util.UUID
 
 // گیرنده برودکست برای نمایش اعلان، ثبت مستقیم «انجام شد»، تعویق ۱۰ دقیقه‌ای و زمان‌بندی نوبت بعدی
 class ReminderReceiver : BroadcastReceiver() {
 
+    companion object {
+        private const val TAG = "ReminderReceiver"
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val pendingResult = goAsync()
-        val appContext = context.applicationContext
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                handleIntent(appContext, intent)
-            } finally {
-                pendingResult.finish()
-            }
+        ReceiverAsyncRunner.run(this, context) { appContext ->
+            handleIntent(appContext, intent)
         }
     }
 
@@ -48,47 +44,42 @@ class ReminderReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             NotificationService.ACTION_MARK_DONE -> {
-                runCatching { NotificationManagerCompat.from(appContext).cancel(notifId) }
+                cancelNotifSafely(appContext, notifId)
                 if (!reminderId.isNullOrBlank()) {
-                    repo.upsertCompletion(
-                        ReminderCompletion(
-                            id = "${reminderId}_$occurrenceDate",
-                            reminderId = reminderId,
-                            occurrenceDate = occurrenceDate,
-                            status = CompletionStatus.DONE
-                        )
+                    val completion = ReminderCompletion(
+                        id = "${reminderId}_$occurrenceDate",
+                        reminderId = reminderId,
+                        occurrenceDate = occurrenceDate,
+                        status = CompletionStatus.DONE
                     )
                     val reminder = repo.getAllRemindersOnce().firstOrNull { it.id == reminderId }
                     val linkedCare = reminder?.kind?.linkedCareType
-                    if (linkedCare != null) {
-                        val existingLogs = repo.getAllCareLogsOnce()
+                    val careLogsToInsert = if (linkedCare != null) {
                         val targetBirdIds = if (reminder.birdId != null) {
                             listOf(reminder.birdId)
                         } else {
                             repo.getAllBirdsOnce().map { it.id }
                         }
-                        targetBirdIds.forEach { bId ->
-                            val already = existingLogs.any {
-                                it.birdId == bId && it.date == occurrenceDate && it.type == linkedCare
-                            }
-                            if (!already) {
-                                repo.upsertCareLog(
-                                    CareLog(
-                                        id = UUID.randomUUID().toString(),
-                                        birdId = bId,
-                                        date = occurrenceDate,
-                                        type = linkedCare,
-                                        note = "ثبت خودکار از اعلان یادآور: ${reminder.title}"
-                                    )
-                                )
-                            }
+                        targetBirdIds.mapNotNull { bId ->
+                            val already = repo.findCareLog(bId, occurrenceDate, linkedCare) != null
+                            if (already) null
+                            else CareLog(
+                                id = UUID.randomUUID().toString(),
+                                birdId = bId,
+                                date = occurrenceDate,
+                                type = linkedCare,
+                                note = "ثبت خودکار از اعلان یادآور: ${reminder.title}"
+                            )
                         }
+                    } else {
+                        emptyList()
                     }
+                    repo.markOccurrenceDoneWithCareLogs(completion, careLogsToInsert)
                 }
             }
 
             NotificationService.ACTION_SNOOZE_10 -> {
-                runCatching { NotificationManagerCompat.from(appContext).cancel(notifId) }
+                cancelNotifSafely(appContext, notifId)
                 if (!reminderId.isNullOrBlank()) {
                     val until = System.currentTimeMillis() + 10 * 60_000L
                     repo.upsertCompletion(
@@ -113,10 +104,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
             else -> {
                 val isSnooze = intent.getBooleanExtra(NotificationService.EXTRA_IS_SNOOZE, false)
-                val settings = runCatching {
-                    SettingsDataStore(appContext).settingsFlow.first()
-                }.getOrNull()
-                val notificationsEnabled = settings?.notificationsEnabled ?: true
+                val notificationsEnabled = readNotificationsEnabled(appContext)
 
                 if (notificationsEnabled) {
                     val alreadyDone = if (!isSnooze && !reminderId.isNullOrBlank()) {
@@ -152,6 +140,25 @@ class ReminderReceiver : BroadcastReceiver() {
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun readNotificationsEnabled(appContext: Context): Boolean {
+        return try {
+            SettingsDataStore(appContext).settingsFlow.first().notificationsEnabled
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed reading notificationsEnabled; defaulting to true", e)
+            true
+        }
+    }
+
+    private fun cancelNotifSafely(appContext: Context, notifId: Int) {
+        try {
+            NotificationManagerCompat.from(appContext).cancel(notifId)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to cancel notification $notifId", e)
         }
     }
 }

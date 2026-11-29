@@ -22,16 +22,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.*
 import com.example.domain.service.ReminderService
 import com.example.domain.service.TodayOccurrence
 import com.example.notifications.NotificationService
+import com.example.notifications.ReminderSystemStatus
 import com.example.ui.components.*
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
 
-// صفحه یادآورها: بخش «امروز» در بالا + لیست تمام یادآورهای فعال/غیرفعال
+// صفحه یادآورها: بخش «امروز» در بالا + وضعیت مجوزهای سیستم + لیست تمام یادآورهای فعال/غیرفعال
 @Composable
 fun RemindersScreen(
     state: ParrotUiState,
@@ -47,13 +50,16 @@ fun RemindersScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var hasNotifPerm by remember {
-        mutableStateOf(NotificationService.hasNotificationPermission(context))
+    var systemStatus by remember(context, state.settings.notificationsEnabled) {
+        mutableStateOf(NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        systemStatus = NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled)
     }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasNotifPerm = granted
+        systemStatus = NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled || granted)
         if (granted) onEnableNotifications()
     }
     val todayISO = remember { JalaliUtils.todayISO() }
@@ -74,7 +80,7 @@ fun RemindersScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !systemStatus.notificationsPermissionGranted) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -102,6 +108,111 @@ fun RemindersScreen(
                                 modifier = Modifier.testTag("grant_notif_perm_btn")
                             ) {
                                 Text("فعال‌سازی دسترسی اعلان")
+                            }
+                        }
+                    }
+                }
+            } else if (!systemStatus.notificationsEnabledInApp) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "اعلان یادآورها در تنظیمات برنامه خاموش است",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "برای به صدا درآمدن زنگ یادآورها، اعلان‌های برنامه را دوباره روشن کنید.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Button(
+                                onClick = onEnableNotifications,
+                                modifier = Modifier.testTag("reenable_app_notif_btn")
+                            ) {
+                                Text("روشن کردن اعلان‌ها")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !systemStatus.exactAlarmAllowed) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f)),
+                        modifier = Modifier.testTag("exact_alarm_warning_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "مجوز آلارم دقیق خاموش است (احتمال تاخیر یادآور)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                text = "در اندروید ۱۲ به بالا بدون مجوز آلارم دقیق، یادآور دارو و تغذیه ممکن است با چند دقیقه تاخیر نمایش داده شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    context.startActivity(NotificationService.createExactAlarmSettingsIntent(context))
+                                },
+                                modifier = Modifier.testTag("grant_exact_alarm_btn")
+                            ) {
+                                Text("فعال‌سازی زمان‌بندی دقیق")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!systemStatus.batteryOptimizationIgnored) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier.testTag("doze_warning_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.BatteryAlert,
+                                contentDescription = "هشدار بهینه‌سازی باتری",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "بهینه‌سازی باتری (Doze) فعال است",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "برای جلوگیری از تاخیر اعلان در حالت خواب گوشی، استثنای باتری را تنظیم کنید.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                onClick = onOpenBatteryGuide,
+                                modifier = Modifier.testTag("open_doze_guide_btn")
+                            ) {
+                                Text("راهنما")
                             }
                         }
                     }
