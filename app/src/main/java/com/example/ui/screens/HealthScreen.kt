@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -172,7 +173,7 @@ fun HealthHubScreen(
             HealthCardItem(
                 title = "منابع علمی و مراجع دامپزشکی",
                 subtitle = "AAV، LafeberVet، بنیاد جهانی طوطی‌ها، کرنل و راهنمای مرک",
-                icon = Icons.Default.MenuBook,
+                icon = Icons.AutoMirrored.Filled.MenuBook,
                 tint = MaterialTheme.colorScheme.primary,
                 onClick = onOpenScientificSources
             )
