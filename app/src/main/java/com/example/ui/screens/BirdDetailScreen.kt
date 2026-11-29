@@ -16,7 +16,6 @@ import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.WeightService
 import com.example.ui.components.*
-import com.example.ui.viewmodel.AppViewModel
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
@@ -27,7 +26,18 @@ fun BirdDetailScreen(
     birdId: String,
     initialTab: Int,
     state: ParrotUiState,
-    viewModel: AppViewModel,
+    streakDays: Int,
+    onDeleteBird: (String) -> Unit,
+    onSaveWeight: (WeightEntry, String?) -> Unit,
+    onDeleteWeight: (String) -> Unit,
+    onToggleCare: (String, String, CareType) -> Unit,
+    onSaveCareDetails: (String, String, CareType, String?, String?) -> Unit,
+    onSaveSession: (TrainingSession) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onSaveVocab: (VocabularyItem) -> Unit,
+    onDeleteVocab: (String) -> Unit,
+    onSaveBreedingEvent: (BreedingEvent) -> Unit,
+    onDeleteBreedingEvent: (String) -> Unit,
     onEditBird: (String) -> Unit,
     onBirdDeleted: () -> Unit,
     onNavigateToVetVisits: (String) -> Unit,
@@ -81,18 +91,16 @@ fun BirdDetailScreen(
             1 -> WeightTabContent(
                 bird = bird,
                 state = state,
-                onSaveWeight = { entry, replaceId -> viewModel.saveWeight(entry, replaceId) },
-                onDeleteWeight = { viewModel.deleteWeight(it) },
+                onSaveWeight = onSaveWeight,
+                onDeleteWeight = onDeleteWeight,
                 onUpgradeClick = onUpgradeClick
             )
             2 -> CareLogTabContent(
                 bird = bird,
                 state = state,
-                streakDays = viewModel.computeCareStreak(bird.id),
-                onToggleCare = { bId, date, type -> viewModel.toggleCareLog(bId, date, type) },
-                onSaveDetails = { bId, date, type, note, photo ->
-                    viewModel.saveCareLogWithDetails(bId, date, type, note, photo)
-                },
+                streakDays = streakDays,
+                onToggleCare = onToggleCare,
+                onSaveDetails = onSaveCareDetails,
                 onOpenIllness = onNavigateToIllness,
                 onOpenVetVisits = { onNavigateToVetVisits(bird.id) }
             )
@@ -107,16 +115,16 @@ fun BirdDetailScreen(
             4 -> TrainingScreen(
                 bird = bird,
                 state = state,
-                onSaveSession = { viewModel.saveTrainingSession(it) },
-                onDeleteSession = { viewModel.deleteTrainingSession(it) },
-                onSaveVocab = { viewModel.saveVocabulary(it) },
-                onDeleteVocab = { viewModel.deleteVocabulary(it) }
+                onSaveSession = onSaveSession,
+                onDeleteSession = onDeleteSession,
+                onSaveVocab = onSaveVocab,
+                onDeleteVocab = onDeleteVocab
             )
             5 -> BreedingScreen(
                 bird = bird,
                 state = state,
-                onSaveEvent = { viewModel.saveBreedingEvent(it) },
-                onDeleteEvent = { viewModel.deleteBreedingEvent(it) },
+                onSaveEvent = onSaveBreedingEvent,
+                onDeleteEvent = onDeleteBreedingEvent,
                 onUpgradeClick = onUpgradeClick
             )
         }
@@ -130,7 +138,7 @@ fun BirdDetailScreen(
             isDestructive = true,
             onConfirm = {
                 showDeleteConfirm = false
-                viewModel.deleteBird(bird.id)
+                onDeleteBird(bird.id)
                 onBirdDeleted()
             },
             onDismiss = { showDeleteConfirm = false }

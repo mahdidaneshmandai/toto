@@ -25,20 +25,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.billing.BillingUiState
+import com.example.data.model.Bird
 import com.example.data.model.DarkModePref
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.BackupService
 import com.example.domain.service.PremiumService
 import com.example.domain.service.WeightService
 import com.example.notifications.NotificationService
+import com.example.security.IntegrityReport
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.PremiumGate
 import com.example.ui.components.VetDisclaimerBanner
-import com.example.ui.viewmodel.AppViewModel
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
@@ -52,8 +52,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ReportsScreen(
     state: ParrotUiState,
-    viewModel: AppViewModel,
     initialBirdId: String?,
+    onPrintBirdReport: (Context, Bird) -> Unit,
+    onBuildBackupZipBytes: suspend () -> ByteArray,
+    onRestoreBackupBytes: (ByteArray) -> Unit,
+    onShowMessage: (String) -> Unit,
     onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -74,7 +77,7 @@ fun ReportsScreen(
             scope.launch {
                 try {
                     val zipBytes = withContext(Dispatchers.IO) {
-                        viewModel.buildBackupZipBytes().also { bytes ->
+                        onBuildBackupZipBytes().also { bytes ->
                             val out = context.contentResolver.openOutputStream(uri)
                                 ?: throw IllegalStateException("Cannot open output stream")
                             out.use {
@@ -84,13 +87,13 @@ fun ReportsScreen(
                         }
                     }
                     if (zipBytes.isNotEmpty()) {
-                        viewModel.showToast("فایل پشتیبان ZIP با موفقیت ذخیره شد.")
+                        onShowMessage("فایل پشتیبان ZIP با موفقیت ذخیره شد.")
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e("ReportsScreen", "Failed exporting backup ZIP", e)
-                    viewModel.showToast("خطا در ذخیره فایل پشتیبان.")
+                    onShowMessage("خطا در ذخیره فایل پشتیبان.")
                 }
             }
         }
@@ -110,13 +113,13 @@ fun ReportsScreen(
                     if (bytes != null && bytes.isNotEmpty()) {
                         pendingRestoreBytes = bytes
                     } else {
-                        viewModel.showToast("فایل انتخاب‌شده خالی است.")
+                        onShowMessage("فایل انتخاب‌شده خالی است.")
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e("ReportsScreen", "Failed reading backup file", e)
-                    viewModel.showToast("خطا در خواندن فایل انتخاب‌شده.")
+                    onShowMessage("خطا در خواندن فایل انتخاب‌شده.")
                 }
             }
         }
@@ -171,7 +174,7 @@ fun ReportsScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.printBirdReport(context, bird) },
+                        onClick = { onPrintBirdReport(context, bird) },
                         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("print_pdf_report_btn")
                     ) {
                         Icon(Icons.Default.Print, contentDescription = null)
@@ -223,7 +226,7 @@ fun ReportsScreen(
             confirmLabel = "بله، بازیابی شود",
             isDestructive = true,
             onConfirm = {
-                viewModel.restoreFromBackupBytes(bytes)
+                onRestoreBackupBytes(bytes)
                 pendingRestoreBytes = null
             },
             onDismiss = { pendingRestoreBytes = null }
@@ -462,21 +465,26 @@ fun PremiumScreen(
 @Composable
 fun SettingsScreen(
     state: ParrotUiState,
-    viewModel: AppViewModel,
+    integrity: IntegrityReport,
+    onSetDarkMode: (DarkModePref) -> Unit,
+    onSetNotificationsEnabled: (Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onLoadDemoData: () -> Unit,
+    onClearDemoData: () -> Unit,
+    onToggleDevPremium: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenBatteryGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val integrity by viewModel.integrityReport.collectAsStateWithLifecycle()
     var versionTaps by remember { mutableIntStateOf(0) }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        viewModel.setNotificationsEnabled(granted)
+        onSetNotificationsEnabled(granted)
         if (!granted) {
-            viewModel.showToast("دسترسی اعلان توسط سیستم رد شد.")
+            onShowMessage("دسترسی اعلان توسط سیستم رد شد.")
         }
     }
 
@@ -495,7 +503,7 @@ fun SettingsScreen(
                     DarkModePref.entries.forEach { mode ->
                         FilterChip(
                             selected = state.settings.darkMode == mode,
-                            onClick = { viewModel.setDarkMode(mode) },
+                            onClick = { onSetDarkMode(mode) },
                             label = { Text(mode.labelFa) }
                         )
                     }
@@ -520,7 +528,7 @@ fun SettingsScreen(
                             ) {
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                viewModel.setNotificationsEnabled(enable)
+                                onSetNotificationsEnabled(enable)
                             }
                         }
                     )
@@ -547,13 +555,13 @@ fun SettingsScreen(
                 Text("مدیریت داده‌ها", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { viewModel.loadDemoData(finishOnboarding = false) },
+                        onClick = onLoadDemoData,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("بارگذاری نمونه")
                     }
                     OutlinedButton(
-                        onClick = { viewModel.clearDemoData() },
+                        onClick = onClearDemoData,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -613,7 +621,7 @@ fun SettingsScreen(
                                 versionTaps += 1
                                 if (versionTaps >= 7) {
                                     versionTaps = 0
-                                    viewModel.toggleDevPremium()
+                                    onToggleDevPremium()
                                 }
                             }
                         }

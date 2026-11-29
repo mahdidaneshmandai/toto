@@ -1,6 +1,7 @@
 package com.example.domain.service
 
 import android.util.Base64
+import android.util.Log
 import com.example.data.db.DatabaseSnapshot
 import com.example.data.db.ParrotRepository
 import com.example.data.model.*
@@ -22,6 +23,7 @@ import java.util.zip.ZipOutputStream
 
 // سرویس خروجی و بازیابی ایمن و اتمی نسخه پشتیبان (ZIP نسخه ۳ با Manifest و SHA-256 و عکس‌های جداگانه + سازگاری با JSON نسخه ۱ و ۲)
 object BackupService {
+    private const val TAG = "BackupService"
     private const val LEGACY_JSON_VERSION = 2
     private const val ZIP_BACKUP_VERSION = 3
     private const val BACKUP_FORMAT = "parrotyar-backup"
@@ -102,6 +104,7 @@ object BackupService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.e(TAG, "Failed restoring backup bytes", e)
             Result.failure(e)
         }
     }
@@ -117,6 +120,7 @@ object BackupService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.e(TAG, "Failed restoring backup stream", e)
             Result.failure(e)
         }
     }
@@ -159,11 +163,12 @@ object BackupService {
                     val entry = zis.nextEntry ?: break
                     entryCount++
                     require(entryCount <= MAX_ZIP_ENTRIES) { "تعداد فایل‌های داخل بسته پشتیبان غیرمجاز است." }
+                    val name = entry.name
                     if (entry.isDirectory) {
+                        require(isSafeZipDirectoryName(name)) { "مسیر پوشه نامعتبر در فایل پشتیبان شناسایی شد." }
                         zis.closeEntry()
                         continue
                     }
-                    val name = entry.name
                     require(isSafeZipEntryName(name)) { "مسیر نامعتبر در فایل پشتیبان شناسایی شد." }
                     require(seenEntries.add(name)) { "فایل تکراری در بسته پشتیبان مجاز نیست." }
                     require(entry.size == -1L || entry.size <= MAX_ENTRY_BYTES) {
@@ -653,17 +658,14 @@ object BackupService {
             bytes[3] == 0x04.toByte()
     }
 
+    internal fun isSafeZipDirectoryName(name: String): Boolean {
+        if (hasUnsafePathSyntax(name)) return false
+        return name == "photos/"
+    }
+
     internal fun isSafeZipEntryName(name: String): Boolean {
-        if (
-            name.isBlank() ||
-            name.contains("..") ||
-            name.startsWith("/") ||
-            name.contains("\\") ||
-            name.contains(':') ||
-            name.any { it.code < 0x20 }
-        ) {
-            return false
-        }
+        if (hasUnsafePathSyntax(name)) return false
+        if (name.split('/').any { it.isEmpty() || it == "." || it == ".." }) return false
         val base = File("/parrotyar_safe_root")
         val resolved = File(base, name)
         val canonicalOk = runCatching {
@@ -672,6 +674,18 @@ object BackupService {
         if (!canonicalOk) return false
 
         return name == "manifest.json" || name == "data.json" || SAFE_PHOTO_ENTRY_REGEX.matches(name)
+    }
+
+    private fun hasUnsafePathSyntax(name: String): Boolean {
+        return name.isBlank() ||
+            name.contains("..") ||
+            name.startsWith("/") ||
+            name.startsWith("./") ||
+            name.contains("\\") ||
+            name.contains(':') ||
+            name.contains("->") ||
+            name.contains('\u0000') ||
+            name.any { it.code < 0x20 || it.code == 0x7F }
     }
 
     private fun safeIdForPath(rawId: String): String {

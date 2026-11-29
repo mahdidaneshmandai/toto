@@ -47,6 +47,13 @@ data class ReminderSystemStatus(
             !batteryOptimizationIgnored
 }
 
+data class ReminderBannerUiState(
+    val showNotificationPermissionBanner: Boolean,
+    val showInAppNotificationsDisabledBanner: Boolean,
+    val showExactAlarmBanner: Boolean,
+    val showBatteryOptimizationBanner: Boolean
+)
+
 // سرویس اعلان‌های محلی آفلاین با زمان‌بندی دقیق تک‌نوبته، دکمه‌های اقدام و پشتیبانی از تکرار روزانه/هفتگی/ماهانه
 object NotificationService {
     private const val TAG = "NotificationService"
@@ -110,6 +117,19 @@ object NotificationService {
         )
     }
 
+    fun evaluateReminderBanners(
+        status: ReminderSystemStatus,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): ReminderBannerUiState {
+        val missingNotifPerm = sdkInt >= Build.VERSION_CODES.TIRAMISU && !status.notificationsPermissionGranted
+        return ReminderBannerUiState(
+            showNotificationPermissionBanner = missingNotifPerm,
+            showInAppNotificationsDisabledBanner = !missingNotifPerm && !status.notificationsEnabledInApp,
+            showExactAlarmBanner = sdkInt >= Build.VERSION_CODES.S && !status.exactAlarmAllowed,
+            showBatteryOptimizationBanner = !status.batteryOptimizationIgnored
+        )
+    }
+
     fun createExactAlarmSettingsIntent(context: Context): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
@@ -117,10 +137,31 @@ object NotificationService {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${context.packageName}")
+            createAppDetailsSettingsIntent(context)
+        }
+    }
+
+    fun createNotificationSettingsIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+        } else {
+            createAppDetailsSettingsIntent(context)
+        }
+    }
+
+    fun createAppDetailsSettingsIntent(context: Context): Intent {
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun openSettingsSafely(context: Context, intent: Intent) {
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            runCatching { context.startActivity(createAppDetailsSettingsIntent(context)) }
         }
     }
 

@@ -346,4 +346,56 @@ class ReminderFeatureTest {
         receiver.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
         receiver.onReceive(context, Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
     }
+
+    @Test
+    fun evaluateReminderBannersReflectsDeniedNotificationAndExactAlarmStates() {
+        val allDenied = com.example.notifications.ReminderSystemStatus(
+            notificationsPermissionGranted = false,
+            notificationsEnabledInApp = false,
+            exactAlarmAllowed = false,
+            batteryOptimizationIgnored = false
+        )
+        val tiramisuBanners = NotificationService.evaluateReminderBanners(
+            status = allDenied,
+            sdkInt = android.os.Build.VERSION_CODES.TIRAMISU
+        )
+        assertTrue(tiramisuBanners.showNotificationPermissionBanner)
+        assertFalse(tiramisuBanners.showInAppNotificationsDisabledBanner)
+        assertTrue(tiramisuBanners.showExactAlarmBanner)
+        assertTrue(tiramisuBanners.showBatteryOptimizationBanner)
+
+        val apiSBanners = NotificationService.evaluateReminderBanners(
+            status = allDenied.copy(notificationsPermissionGranted = true),
+            sdkInt = android.os.Build.VERSION_CODES.S
+        )
+        assertFalse(apiSBanners.showNotificationPermissionBanner)
+        assertTrue(apiSBanners.showInAppNotificationsDisabledBanner)
+        assertTrue(apiSBanners.showExactAlarmBanner)
+
+        val allHealthy = com.example.notifications.ReminderSystemStatus(
+            notificationsPermissionGranted = true,
+            notificationsEnabledInApp = true,
+            exactAlarmAllowed = true,
+            batteryOptimizationIgnored = true
+        )
+        val healthyBanners = NotificationService.evaluateReminderBanners(
+            status = allHealthy,
+            sdkInt = android.os.Build.VERSION_CODES.TIRAMISU
+        )
+        assertFalse(healthyBanners.showNotificationPermissionBanner)
+        assertFalse(healthyBanners.showInAppNotificationsDisabledBanner)
+        assertFalse(healthyBanners.showExactAlarmBanner)
+        assertFalse(healthyBanners.showBatteryOptimizationBanner)
+    }
+
+    @Test
+    fun settingsIntentsTargetExactAlarmAndNotificationSystemPages() {
+        val exactIntent = NotificationService.createExactAlarmSettingsIntent(context)
+        assertEquals(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, exactIntent.action)
+        assertEquals("package:${context.packageName}", exactIntent.dataString)
+
+        val notifIntent = NotificationService.createNotificationSettingsIntent(context)
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, notifIntent.action)
+        assertEquals(context.packageName, notifIntent.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE))
+    }
 }

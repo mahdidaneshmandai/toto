@@ -66,7 +66,8 @@ android {
     buildConfig = true
   }
   sourceSets {
-    getByName("test").assets.srcDirs("$projectDir/schemas")
+    getByName("debug").assets.directories.add("$projectDir/schemas")
+    getByName("androidTest").assets.directories.add("$projectDir/schemas")
   }
   testOptions {
     unitTests {

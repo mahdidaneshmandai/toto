@@ -161,7 +161,7 @@ fun ParrotYarAppNavigation(
                             BirdSwitcherChip(
                                 birds = state.birds,
                                 selectedBird = state.selectedBird,
-                                onSelectBird = { viewModel.selectBird(it) },
+                                onSelectBird = { viewModel.birdActions.selectBird(it) },
                                 onAddBird = {
                                     if (state.birds.size >= state.limits.maxBirds) {
                                         navController.navigate(Routes.PREMIUM)
@@ -221,13 +221,13 @@ fun ParrotYarAppNavigation(
             composable(Routes.ONBOARDING) {
                 OnboardingScreen(
                     onAddFirstBird = {
-                        viewModel.completeOnboarding()
+                        viewModel.settingsActions.completeOnboarding()
                         navController.navigate(Routes.BIRD_NEW) {
                             popUpTo(Routes.ONBOARDING) { inclusive = true }
                         }
                     },
                     onLoadDemoData = {
-                        viewModel.loadDemoData(finishOnboarding = true)
+                        viewModel.birdActions.loadDemoData(finishOnboarding = true)
                         navController.navigate(Routes.HOME) {
                             popUpTo(Routes.ONBOARDING) { inclusive = true }
                         }
@@ -238,13 +238,13 @@ fun ParrotYarAppNavigation(
             composable(Routes.HOME) {
                 HomeScreen(
                     state = state,
-                    streakDays = state.selectedBird?.let { viewModel.computeCareStreak(it.id) } ?: 0,
+                    streakDays = state.selectedBird?.let { viewModel.careActions.computeCareStreak(it.id) } ?: 0,
                     magazineState = magazineState,
-                    onToggleCare = { bId, d, t -> viewModel.toggleCareLog(bId, d, t) },
-                    onQuickSaveWeight = { entry, replaceId -> viewModel.saveWeight(entry, replaceId) },
-                    onToggleVetOrder = { order -> viewModel.toggleVetOrderCompleted(order) },
-                    onDoneOccurrence = { viewModel.markOccurrenceDone(it) },
-                    onSnoozeOccurrence = { occ, mins -> viewModel.snoozeOccurrence(occ, mins) },
+                    onToggleCare = { bId, d, t -> viewModel.careActions.toggleCareLog(bId, d, t) },
+                    onQuickSaveWeight = { entry, replaceId -> viewModel.careActions.saveWeight(entry, replaceId) },
+                    onToggleVetOrder = { order -> viewModel.careActions.toggleVetOrderCompleted(order) },
+                    onDoneOccurrence = { viewModel.reminderActions.markOccurrenceDone(it) },
+                    onSnoozeOccurrence = { occ, mins -> viewModel.reminderActions.snoozeOccurrence(occ, mins) },
                     onNavigateToBirdDetail = { id, tab -> navController.navigate(Routes.birdDetail(id, tab)) },
                     onNavigateToAddBird = { navController.navigate(Routes.BIRD_NEW) },
                     onNavigateToReminders = { navController.navigate(Routes.REMINDERS) },
@@ -255,7 +255,7 @@ fun ParrotYarAppNavigation(
                     onNavigateToVetOrders = { id -> navController.navigate(Routes.vetOrders(id)) },
                     onNavigateToReports = { id -> navController.navigate(Routes.reports(id)) },
                     onNavigateToMagazine = { navController.navigate(Routes.MAGAZINE) },
-                    onLoadDemoData = { viewModel.loadDemoData(finishOnboarding = true) }
+                    onLoadDemoData = { viewModel.birdActions.loadDemoData(finishOnboarding = true) }
                 )
             }
 
@@ -272,7 +272,7 @@ fun ParrotYarAppNavigation(
                 BirdEditScreen(
                     existingBird = null,
                     onSave = { bird ->
-                        viewModel.saveBird(bird, isNew = true) { savedId ->
+                        viewModel.birdActions.saveBird(bird, isNew = true) { savedId ->
                             navController.navigate(Routes.birdDetail(savedId)) {
                                 popUpTo(Routes.HOME)
                             }
@@ -299,7 +299,20 @@ fun ParrotYarAppNavigation(
                     birdId = birdId,
                     initialTab = tab,
                     state = state,
-                    viewModel = viewModel,
+                    streakDays = viewModel.careActions.computeCareStreak(birdId),
+                    onDeleteBird = { viewModel.birdActions.deleteBird(it) },
+                    onSaveWeight = { entryWeight, replaceId -> viewModel.careActions.saveWeight(entryWeight, replaceId) },
+                    onDeleteWeight = { viewModel.careActions.deleteWeight(it) },
+                    onToggleCare = { bId, date, type -> viewModel.careActions.toggleCareLog(bId, date, type) },
+                    onSaveCareDetails = { bId, date, type, note, photo ->
+                        viewModel.careActions.saveCareLogWithDetails(bId, date, type, note, photo)
+                    },
+                    onSaveSession = { viewModel.careActions.saveTrainingSession(it) },
+                    onDeleteSession = { viewModel.careActions.deleteTrainingSession(it) },
+                    onSaveVocab = { viewModel.careActions.saveVocabulary(it) },
+                    onDeleteVocab = { viewModel.careActions.deleteVocabulary(it) },
+                    onSaveBreedingEvent = { viewModel.careActions.saveBreedingEvent(it) },
+                    onDeleteBreedingEvent = { viewModel.careActions.deleteBreedingEvent(it) },
                     onEditBird = { id -> navController.navigate(Routes.birdEdit(id)) },
                     onBirdDeleted = { navController.popBackStack() },
                     onNavigateToVetVisits = { id -> navController.navigate(Routes.vetVisits(id)) },
@@ -322,7 +335,7 @@ fun ParrotYarAppNavigation(
                 BirdEditScreen(
                     existingBird = existing,
                     onSave = { bird ->
-                        viewModel.saveBird(bird, isNew = false) {
+                        viewModel.birdActions.saveBird(bird, isNew = false) {
                             navController.popBackStack()
                         }
                     },
@@ -333,14 +346,14 @@ fun ParrotYarAppNavigation(
             composable(Routes.REMINDERS) {
                 RemindersScreen(
                     state = state,
-                    onDoneOccurrence = { viewModel.markOccurrenceDone(it) },
-                    onSnoozeOccurrence = { occ, mins -> viewModel.snoozeOccurrence(occ, mins) },
+                    onDoneOccurrence = { viewModel.reminderActions.markOccurrenceDone(it) },
+                    onSnoozeOccurrence = { occ, mins -> viewModel.reminderActions.snoozeOccurrence(occ, mins) },
                     onAddReminder = { navController.navigate(Routes.REMINDER_NEW) },
                     onEditReminder = { id -> navController.navigate(Routes.reminderEdit(id)) },
-                    onToggleActive = { viewModel.toggleReminderActive(it) },
-                    onDeleteReminder = { viewModel.deleteReminder(it) },
+                    onToggleActive = { viewModel.reminderActions.toggleReminderActive(it) },
+                    onDeleteReminder = { viewModel.reminderActions.deleteReminder(it) },
                     onUpgradeClick = { navController.navigate(Routes.PREMIUM) },
-                    onEnableNotifications = { viewModel.setNotificationsEnabled(true) },
+                    onEnableNotifications = { viewModel.settingsActions.setNotificationsEnabled(true) },
                     onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) }
                 )
             }
@@ -350,7 +363,7 @@ fun ParrotYarAppNavigation(
                     existing = null,
                     birds = state.birds,
                     defaultBirdId = state.selectedBird?.id,
-                    onSave = { rem -> viewModel.saveReminder(rem) { navController.popBackStack() } },
+                    onSave = { rem -> viewModel.reminderActions.saveReminder(rem) { navController.popBackStack() } },
                     onCancel = { navController.popBackStack() }
                 )
             }
@@ -365,7 +378,7 @@ fun ParrotYarAppNavigation(
                     existing = existing,
                     birds = state.birds,
                     defaultBirdId = state.selectedBird?.id,
-                    onSave = { rem -> viewModel.saveReminder(rem) { navController.popBackStack() } },
+                    onSave = { rem -> viewModel.reminderActions.saveReminder(rem) { navController.popBackStack() } },
                     onCancel = { navController.popBackStack() }
                 )
             }
@@ -454,9 +467,9 @@ fun ParrotYarAppNavigation(
                     birdId = birdId,
                     state = state,
                     onSaveVisit = { visit, autoFollowUp, createOrderLines ->
-                        viewModel.saveVetVisit(visit, autoFollowUp, createOrderLines)
+                        viewModel.careActions.saveVetVisit(visit, autoFollowUp, createOrderLines)
                     },
-                    onDeleteVisit = { viewModel.deleteVetVisit(it) },
+                    onDeleteVisit = { viewModel.careActions.deleteVetVisit(it) },
                     onOpenVetOrders = { navController.navigate(Routes.vetOrders(birdId)) }
                 )
             }
@@ -469,9 +482,9 @@ fun ParrotYarAppNavigation(
                 VetOrdersScreen(
                     birdId = birdId,
                     state = state,
-                    onSaveOrder = { viewModel.saveVetOrder(it) },
-                    onToggleCompleted = { viewModel.toggleVetOrderCompleted(it) },
-                    onDeleteOrder = { viewModel.deleteVetOrder(it) }
+                    onSaveOrder = { viewModel.careActions.saveVetOrder(it) },
+                    onToggleCompleted = { viewModel.careActions.toggleVetOrderCompleted(it) },
+                    onDeleteOrder = { viewModel.careActions.deleteVetOrder(it) }
                 )
             }
 
@@ -483,8 +496,8 @@ fun ParrotYarAppNavigation(
                 MedicationsScreen(
                     birdId = birdId,
                     state = state,
-                    onSaveMed = { viewModel.saveMedication(it) },
-                    onDeleteMed = { viewModel.deleteMedication(it) }
+                    onSaveMed = { viewModel.careActions.saveMedication(it) },
+                    onDeleteMed = { viewModel.careActions.deleteMedication(it) }
                 )
             }
 
@@ -498,10 +511,10 @@ fun ParrotYarAppNavigation(
                     TrainingScreen(
                         bird = bird,
                         state = state,
-                        onSaveSession = { viewModel.saveTrainingSession(it) },
-                        onDeleteSession = { viewModel.deleteTrainingSession(it) },
-                        onSaveVocab = { viewModel.saveVocabulary(it) },
-                        onDeleteVocab = { viewModel.deleteVocabulary(it) }
+                        onSaveSession = { viewModel.careActions.saveTrainingSession(it) },
+                        onDeleteSession = { viewModel.careActions.deleteTrainingSession(it) },
+                        onSaveVocab = { viewModel.careActions.saveVocabulary(it) },
+                        onDeleteVocab = { viewModel.careActions.deleteVocabulary(it) }
                     )
                 } else {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -520,8 +533,8 @@ fun ParrotYarAppNavigation(
                     BreedingScreen(
                         bird = bird,
                         state = state,
-                        onSaveEvent = { viewModel.saveBreedingEvent(it) },
-                        onDeleteEvent = { viewModel.deleteBreedingEvent(it) },
+                        onSaveEvent = { viewModel.careActions.saveBreedingEvent(it) },
+                        onDeleteEvent = { viewModel.careActions.deleteBreedingEvent(it) },
                         onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
                     )
                 }
@@ -534,8 +547,11 @@ fun ParrotYarAppNavigation(
                 val bId = entry.arguments?.getString("birdId")
                 ReportsScreen(
                     state = state,
-                    viewModel = viewModel,
                     initialBirdId = bId,
+                    onPrintBirdReport = { ctx, bird -> viewModel.settingsActions.printBirdReport(ctx, bird) },
+                    onBuildBackupZipBytes = { viewModel.settingsActions.buildBackupZipBytes() },
+                    onRestoreBackupBytes = { bytes -> viewModel.settingsActions.restoreFromBackupBytes(bytes) },
+                    onShowMessage = { viewModel.showToast(it) },
                     onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
                 )
             }
@@ -564,9 +580,16 @@ fun ParrotYarAppNavigation(
             }
 
             composable(Routes.SETTINGS) {
+                val integrity by viewModel.integrityReport.collectAsStateWithLifecycle()
                 SettingsScreen(
                     state = state,
-                    viewModel = viewModel,
+                    integrity = integrity,
+                    onSetDarkMode = { viewModel.settingsActions.setDarkMode(it) },
+                    onSetNotificationsEnabled = { viewModel.settingsActions.setNotificationsEnabled(it) },
+                    onShowMessage = { viewModel.showToast(it) },
+                    onLoadDemoData = { viewModel.birdActions.loadDemoData(finishOnboarding = false) },
+                    onClearDemoData = { viewModel.birdActions.clearDemoData() },
+                    onToggleDevPremium = { viewModel.settingsActions.toggleDevPremium() },
                     onOpenReports = { navController.navigate(Routes.reports()) },
                     onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) }
                 )

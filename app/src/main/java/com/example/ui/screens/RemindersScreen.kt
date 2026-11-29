@@ -72,6 +72,9 @@ fun RemindersScreen(
         )
     }
 
+    val banners = remember(systemStatus) {
+        NotificationService.evaluateReminderBanners(systemStatus)
+    }
     var showLimitDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -80,11 +83,12 @@ fun RemindersScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !systemStatus.notificationsPermissionGranted) {
+            if (banners.showNotificationPermissionBanner) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("notif_permission_warning_card")
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -101,18 +105,34 @@ fun RemindersScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
-                            Button(
-                                onClick = {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                },
-                                modifier = Modifier.testTag("grant_notif_perm_btn")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("فعال‌سازی دسترسی اعلان")
+                                Button(
+                                    onClick = {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    },
+                                    modifier = Modifier.testTag("grant_notif_perm_btn")
+                                ) {
+                                    Text("فعال‌سازی دسترسی اعلان")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        NotificationService.openSettingsSafely(
+                                            context,
+                                            NotificationService.createNotificationSettingsIntent(context)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("open_notif_system_settings_btn")
+                                ) {
+                                    Text("تنظیمات اعلان سیستم")
+                                }
                             }
                         }
                     }
                 }
-            } else if (!systemStatus.notificationsEnabledInApp) {
+            } else if (banners.showInAppNotificationsDisabledBanner) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -144,7 +164,7 @@ fun RemindersScreen(
                 }
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !systemStatus.exactAlarmAllowed) {
+            if (banners.showExactAlarmBanner) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -168,7 +188,10 @@ fun RemindersScreen(
                             )
                             OutlinedButton(
                                 onClick = {
-                                    context.startActivity(NotificationService.createExactAlarmSettingsIntent(context))
+                                    NotificationService.openSettingsSafely(
+                                        context,
+                                        NotificationService.createExactAlarmSettingsIntent(context)
+                                    )
                                 },
                                 modifier = Modifier.testTag("grant_exact_alarm_btn")
                             ) {
@@ -179,7 +202,7 @@ fun RemindersScreen(
                 }
             }
 
-            if (!systemStatus.batteryOptimizationIgnored) {
+            if (banners.showBatteryOptimizationBanner) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),

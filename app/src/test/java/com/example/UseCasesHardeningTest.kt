@@ -165,50 +165,88 @@ class UseCasesHardeningTest {
         collectJob.cancel()
     }
 
-    @Test
-    fun premiumIntegrityHandlesValidRevokedOfflineGraceAndTamperedStore() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = SettingsPremiumUseCase(
+    private fun newPremiumUseCase(store: SettingsDataStore): SettingsPremiumUseCase {
+        return SettingsPremiumUseCase(
             appContext = app,
             repository = repository,
             settingsStore = store,
             nowMs = { fakeClockMs },
             isDebugBuild = false
         )
+    }
 
-        // ۱) خرید معتبر در استارتاپ -> اشتراک فعال و زمان تایید مهر می‌شود
+    @Test
+    fun startupVerificationUnlocksWhenPurchaseIsValid() = runTest {
+        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val useCase = newPremiumUseCase(store)
         val validGateway = createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) }
-        val validOutcome = useCase.verifyStartupEntitlement(validGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.VERIFIED_ONLINE, validOutcome)
+
+        val outcome = useCase.verifyStartupEntitlement(validGateway, pubKeyBase64)
+        assertEquals(StartupVerificationOutcome.VERIFIED_ONLINE, outcome)
         assertTrue(store.settingsFlow.first().isPremium)
         assertEquals(fakeClockMs, SecureVault.getPremiumVerifiedAtMs(app))
+    }
 
-        // ۲) حالت آفلاین در بازه ۶ روزه (درون مهلت ۷ روزه) -> اشتراک حفظ می‌شود
+    @Test
+    fun startupVerificationClearsPremiumWhenPurchaseIsRevoked() = runTest {
+        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val useCase = newPremiumUseCase(store)
+        useCase.verifyStartupEntitlement(
+            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
+            pubKeyBase64
+        )
+        assertTrue(store.settingsFlow.first().isPremium)
+
+        val revokedGateway = createGateway { BillingQueryResult.Success(emptyList()) }
+        val revokedOutcome = useCase.verifyStartupEntitlement(revokedGateway, pubKeyBase64)
+        assertEquals(StartupVerificationOutcome.CLEARED_REVOKED, revokedOutcome)
+        assertFalse(store.settingsFlow.first().isPremium)
+    }
+
+    @Test
+    fun startupVerificationKeepsPremiumOfflineWithinGracePeriod() = runTest {
+        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val useCase = newPremiumUseCase(store)
+        useCase.verifyStartupEntitlement(
+            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
+            pubKeyBase64
+        )
+
         fakeClockMs += 6L * 24 * 60 * 60 * 1000L
         val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
         val withinGraceOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
         assertEquals(StartupVerificationOutcome.OFFLINE_WITHIN_GRACE, withinGraceOutcome)
         assertTrue(store.settingsFlow.first().isPremium)
+    }
 
-        // ۳) حالت آفلاین پس از ۷ روز + ۱ دقیقه -> مهلت تمام شده و اشتراک قفل می‌شود
-        fakeClockMs += (1L * 24 * 60 * 60 * 1000L) + 60_000L
+    @Test
+    fun startupVerificationClearsPremiumOfflinePastGracePeriod() = runTest {
+        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val useCase = newPremiumUseCase(store)
+        useCase.verifyStartupEntitlement(
+            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
+            pubKeyBase64
+        )
+
+        fakeClockMs += (7L * 24 * 60 * 60 * 1000L) + 60_000L
+        val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
         val expiredOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
         assertEquals(StartupVerificationOutcome.CLEARED_GRACE_EXPIRED, expiredOutcome)
         assertFalse(store.settingsFlow.first().isPremium)
+    }
 
-        // ۴) فعال‌سازی مجدد و سپس لغو/استرداد خرید از کافه‌بازار -> بلافاصله پاک می‌شود
-        useCase.verifyStartupEntitlement(validGateway, pubKeyBase64)
-        assertTrue(store.settingsFlow.first().isPremium)
-        val revokedGateway = createGateway { BillingQueryResult.Success(emptyList()) }
-        val revokedOutcome = useCase.verifyStartupEntitlement(revokedGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.CLEARED_REVOKED, revokedOutcome)
-        assertFalse(store.settingsFlow.first().isPremium)
+    @Test
+    fun startupVerificationRejectsTamperedDataStoreWithoutVaultSeal() = runTest {
+        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val useCase = newPremiumUseCase(store)
 
-        // ۵) دستکاری مستقیم پرچم DataStore بدون مهر SecureVault -> حتی در بیلد دیباگ قفل می‌ماند
         store.writeRawPremiumFlagForTest(true)
         assertFalse(store.settingsFlow.first().isPremium)
+
+        val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
         val tamperOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
         assertEquals(StartupVerificationOutcome.CLEARED_INVALID_OR_TAMPERED, tamperOutcome)
+        assertFalse(store.settingsFlow.first().isPremium)
     }
 
     @Test

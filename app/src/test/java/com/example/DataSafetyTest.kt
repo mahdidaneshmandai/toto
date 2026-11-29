@@ -251,9 +251,15 @@ class DataSafetyTest {
         }.toByteArray()
         assertRestoreRejectedAndDbIntact(wrongVersionZip, "wrong_version_zip")
 
-        // ۶) حمله ZipSlip و پسوند نامعتبر
+        // ۶) حمله ZipSlip، نام پوشه نامعتبر، بک‌اسلش، پیوند نمادین و فایل ناشناس
         assertFalse(BackupService.isSafeZipEntryName("photos/test\u0000.jpg"))
         assertFalse(BackupService.isSafeZipEntryName("C:\\Windows\\system32\\evil.jpg"))
+        assertFalse(BackupService.isSafeZipEntryName("photos\\evil.jpg"))
+        assertFalse(BackupService.isSafeZipEntryName("./data.json"))
+        assertFalse(BackupService.isSafeZipEntryName("photos/link->target.jpg"))
+        assertFalse(BackupService.isSafeZipEntryName("other.txt"))
+        assertFalse(BackupService.isSafeZipDirectoryName("../../evil/"))
+        assertTrue(BackupService.isSafeZipDirectoryName("photos/"))
         val zipSlipBytes = ByteArrayOutputStream().apply {
             ZipOutputStream(this).use { zos ->
                 zos.putNextEntry(ZipEntry("photos/../../evil.jpg"))
@@ -263,21 +269,141 @@ class DataSafetyTest {
         }.toByteArray()
         assertRestoreRejectedAndDbIntact(zipSlipBytes, "zip_slip")
 
-        // ۷) فایل تکراری داخل ZIP
-        val duplicateEntryZip = ByteArrayOutputStream().apply {
+        val symlinkLikeEntryZip = ByteArrayOutputStream().apply {
             ZipOutputStream(this).use { zos ->
-                zos.putNextEntry(ZipEntry("data.json"))
-                zos.write("{}".toByteArray())
-                zos.closeEntry()
-                zos.putNextEntry(ZipEntry("data.json"))
-                zos.write("{}".toByteArray())
+                zos.putNextEntry(ZipEntry("photos/a->b.jpg"))
+                zos.write(byteArrayOf(1, 2, 3))
                 zos.closeEntry()
             }
         }.toByteArray()
+        assertRestoreRejectedAndDbIntact(symlinkLikeEntryZip, "symlink_like_entry")
+
+        val unknownEntryZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("extra.txt"))
+                zos.write("hi".toByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        assertRestoreRejectedAndDbIntact(unknownEntryZip, "unknown_entry")
+
+        // ۷) فایل تکراری داخل ZIP (پچ نام ورودی تا ZipInputStream دو فایل همنام ببیند و BackupService آن را رد کند)
+        val rawDuplicateZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write("{}".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("datb.json"))
+                zos.write("{}".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val targetBytes = "datb.json".toByteArray(Charsets.US_ASCII)
+        val replacementBytes = "data.json".toByteArray(Charsets.US_ASCII)
+        val duplicateEntryZip = rawDuplicateZip.copyOf()
+        var patchedCount = 0
+        for (i in 0..(duplicateEntryZip.size - targetBytes.size)) {
+            var match = true
+            for (j in targetBytes.indices) {
+                if (duplicateEntryZip[i + j] != targetBytes[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) {
+                replacementBytes.copyInto(duplicateEntryZip, i)
+                patchedCount++
+            }
+        }
+        assertTrue(patchedCount >= 1)
         assertRestoreRejectedAndDbIntact(duplicateEntryZip, "duplicate_entry")
 
         // ۸) رد شدن ورودی بزرگ‌تر از حد مجاز
         val oversized = ByteArray(BackupService.MAX_TOTAL_BYTES + 64)
         assertRestoreRejectedAndDbIntact(oversized, "oversized_payload")
+    }
+
+    @Test
+    fun restoreRejectsSingleOversizedZipEntryWithoutAlteringDb() = runTest {
+        repository.upsertBird(Bird("keep_bird", "طوطی اصلی", "cockatiel", Gender.MALE))
+        repository.upsertWeight(WeightEntry("keep_weight", "keep_bird", 95.0, JalaliUtils.todayISO()))
+
+        val dataBytes = """{"version":3,"tables":{"birds":[{"id":"b2","name":"جديد","speciesId":"budgie"}]}}"""
+            .toByteArray(Charsets.UTF_8)
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(dataBytes)
+            .joinToString("") { "%02x".format(it) }
+        val oversizedEntryPayload = ByteArray(BackupService.MAX_ENTRY_BYTES + 2048)
+
+        val bombZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write("""{"format":"parrotyar-backup","version":3,"sha256":"$sha"}""".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write(dataBytes)
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("photos/bird_b2.jpg"))
+                zos.write(oversizedEntryPayload)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+
+        assertTrue(bombZip.size < BackupService.MAX_TOTAL_BYTES)
+        val result = BackupService.restoreBackupBytes(repository, bombZip)
+        assertTrue(result.isFailure)
+
+        val snap = repository.getAllSnapshot()
+        assertEquals(1, snap.birds.size)
+        assertEquals("keep_bird", snap.birds.single().id)
+        assertEquals("keep_weight", snap.weights.single().id)
+    }
+
+    @Test
+    fun atomicRestoreRollsBackOnMidTransactionDatabaseFailure() = runTest {
+        repository.upsertBird(Bird("keep_bird", "طوطی اصلی", "cockatiel", Gender.MALE))
+        repository.upsertWeight(WeightEntry("keep_weight", "keep_bird", 95.0, JalaliUtils.todayISO()))
+
+        // تریگر SQLite که پس از پاک شدن و درج پرنده جدید، هنگام درج وزن عمداً خطا می‌دهد تا بازگشت تراکنش بررسی شود
+        db.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_mid_restore BEFORE INSERT ON weights
+            WHEN NEW.id = 'w_fail_mid'
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated failure mid restore transaction');
+            END;
+            """.trimIndent()
+        )
+
+        val dataJson = """
+            {
+              "version": 3,
+              "tables": {
+                "birds": [{"id": "new_bird", "name": "جدید", "speciesId": "budgie"}],
+                "weights": [{"id": "w_fail_mid", "birdId": "new_bird", "grams": 42.0, "date": "${JalaliUtils.todayISO()}"}]
+              }
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(dataJson)
+            .joinToString("") { "%02x".format(it) }
+
+        val validZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("manifest.json"))
+                zos.write("""{"format":"parrotyar-backup","version":3,"sha256":"$sha"}""".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("data.json"))
+                zos.write(dataJson)
+                zos.closeEntry()
+            }
+        }.toByteArray()
+
+        val restoreResult = BackupService.restoreBackupBytes(repository, validZip)
+        assertTrue(restoreResult.isFailure)
+
+        val snapAfterRollback = repository.getAllSnapshot()
+        assertEquals(1, snapAfterRollback.birds.size)
+        assertEquals("keep_bird", snapAfterRollback.birds.single().id)
+        assertEquals(1, snapAfterRollback.weights.size)
+        assertEquals("keep_weight", snapAfterRollback.weights.single().id)
     }
 }

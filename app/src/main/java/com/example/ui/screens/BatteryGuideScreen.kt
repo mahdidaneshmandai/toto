@@ -147,25 +147,10 @@ private fun openBatteryOptimizationSettings(context: Context) {
     val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    val started = runCatching { context.startActivity(batteryIntent) }.isSuccess
-    if (!started) openAppDetailsSettings(context)
+    com.example.notifications.NotificationService.openSettingsSafely(context, batteryIntent)
 }
 
 private fun openNotificationSettings(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(intent) }.isSuccess) return
-    }
-    openAppDetailsSettings(context)
-}
-
-private fun openAppDetailsSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = Uri.fromParts("package", context.packageName, null)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(intent) }
+    val intent = com.example.notifications.NotificationService.createNotificationSettingsIntent(context)
+    com.example.notifications.NotificationService.openSettingsSafely(context, intent)
 }
