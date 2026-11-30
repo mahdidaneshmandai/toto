@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -59,7 +60,7 @@ object SecureVault {
 
         val fresh = ByteArray(32).apply { SecureRandom().nextBytes(this) }
         val encoded = encryptWithKeystore(fresh, masterKey)
-        prefs.edit().putString(KEY_WRAPPED_HMAC, encoded).apply()
+        prefs.edit { putString(KEY_WRAPPED_HMAC, encoded) }
         return fresh
     }
 
@@ -127,10 +128,10 @@ object SecureVault {
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!isPremium) {
-            prefs.edit()
-                .remove(KEY_ENTITLEMENT_PAYLOAD)
-                .remove(KEY_ENTITLEMENT_HMAC)
-                .apply()
+            prefs.edit {
+                remove(KEY_ENTITLEMENT_PAYLOAD)
+                remove(KEY_ENTITLEMENT_HMAC)
+            }
             return
         }
         val cleanStore = storeId.replace("|", "_").trim().ifBlank { "verified" }
@@ -138,10 +139,10 @@ object SecureVault {
         val secret = getOrCreateHmacSecret(context)
         val payload = "PREMIUM=1|STORE=$cleanStore|TOKEN=$cleanToken|VERIFIED_AT=$verifiedAtMs|DEV=${deviceBindingFingerprint(context)}"
         val hmac = computeHmacSha256(secret, payload)
-        prefs.edit()
-            .putString(KEY_ENTITLEMENT_PAYLOAD, payload)
-            .putString(KEY_ENTITLEMENT_HMAC, hmac)
-            .apply()
+        prefs.edit {
+            putString(KEY_ENTITLEMENT_PAYLOAD, payload)
+            putString(KEY_ENTITLEMENT_HMAC, hmac)
+        }
     }
 
     private fun readVerifiedPayload(context: Context): String? {

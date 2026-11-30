@@ -53,8 +53,10 @@ fun RemindersScreen(
     var systemStatus by remember(context, state.settings.notificationsEnabled) {
         mutableStateOf(NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled))
     }
+    var todayISO by remember { mutableStateOf(JalaliUtils.todayISO()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         systemStatus = NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled)
+        todayISO = JalaliUtils.todayISO()
     }
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -62,7 +64,6 @@ fun RemindersScreen(
         systemStatus = NotificationService.inspectSystemStatus(context, state.settings.notificationsEnabled || granted)
         if (granted) onEnableNotifications()
     }
-    val todayISO = remember { JalaliUtils.todayISO() }
     val todayOccurrences = remember(state.reminders, state.completions, state.medications, todayISO) {
         ReminderService.getOccurrencesForDate(
             targetISO = todayISO,
@@ -111,7 +112,9 @@ fun RemindersScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
                                     },
                                     modifier = Modifier.testTag("grant_notif_perm_btn")
                                 ) {
@@ -393,7 +396,8 @@ fun ReminderEditScreen(
     defaultBirdId: String?,
     onSave: (Reminder) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSaving: Boolean = false
 ) {
     var kind by remember(existing) { mutableStateOf(existing?.kind ?: ReminderKind.FEED) }
     var title by remember(existing) { mutableStateOf(existing?.title ?: ReminderKind.FEED.defaultTitle) }
@@ -410,8 +414,10 @@ fun ReminderEditScreen(
 
     val h = PersianDigits.toEn(hourText).toIntOrNull()
     val m = PersianDigits.toEn(minText).toIntOrNull()
+    val hourInvalid = hourText.isNotEmpty() && (h == null || h !in 0..23)
+    val minInvalid = minText.isNotEmpty() && (m == null || m !in 0..59)
     val timeValid = h != null && h in 0..23 && m != null && m in 0..59
-    val isValid = title.trim().isNotEmpty() && timeValid
+    val isValid = title.trim().isNotEmpty() && timeValid && !isSaving
 
     Column(
         modifier = modifier
@@ -463,22 +469,32 @@ fun ReminderEditScreen(
 
         Text("ساعت یادآوری (۲۴ ساعته)", style = MaterialTheme.typography.labelLarge)
         Row(
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
                 value = minuteOrHourDisplay(minText),
-                onValueChange = { if (it.length <= 2) minText = PersianDigits.toEn(it) },
+                onValueChange = {
+                    val filtered = PersianDigits.toEn(it).filter { ch -> ch in '0'..'9' }.take(2)
+                    minText = filtered
+                },
                 label = { Text("دقیقه") },
+                isError = minInvalid,
+                supportingText = if (minInvalid) { { Text("۰ تا ۵۹") } } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            Text(":", style = MaterialTheme.typography.headlineSmall)
+            Text(":", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 14.dp))
             OutlinedTextField(
                 value = minuteOrHourDisplay(hourText),
-                onValueChange = { if (it.length <= 2) hourText = PersianDigits.toEn(it) },
+                onValueChange = {
+                    val filtered = PersianDigits.toEn(it).filter { ch -> ch in '0'..'9' }.take(2)
+                    hourText = filtered
+                },
                 label = { Text("ساعت") },
+                isError = hourInvalid,
+                supportingText = if (hourInvalid) { { Text("۰ تا ۲۳") } } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f)
@@ -519,7 +535,11 @@ fun ReminderEditScreen(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(50.dp)) {
+            OutlinedButton(
+                onClick = onCancel,
+                enabled = !isSaving,
+                modifier = Modifier.weight(1f).height(50.dp)
+            ) {
                 Text("انصراف")
             }
             Button(
@@ -543,7 +563,15 @@ fun ReminderEditScreen(
                 enabled = isValid,
                 modifier = Modifier.weight(1f).height(50.dp).testTag("reminder_save_btn")
             ) {
-                Text("ذخیره یادآور")
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Text("ذخیره یادآور")
+                }
             }
         }
     }

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.data.model.*
 import com.example.data.staticdata.FirstAidData
 import com.example.data.staticdata.IllnessSignsData
@@ -203,7 +204,7 @@ private fun HealthCardItem(
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Default.ChevronLeft, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -430,7 +431,7 @@ fun VetVisitsScreen(
                                 )
                             }
                             if (visit.cost != null) {
-                                Text("هزینه: ${PersianDigits.formatFaNumber(visit.cost.toInt())} تومان", style = MaterialTheme.typography.bodySmall)
+                                Text("هزینه: ${PersianDigits.formatFaNumber(visit.cost)} تومان", style = MaterialTheme.typography.bodySmall)
                             }
                             if (!visit.clinicPhone.isNullOrBlank()) {
                                 OutlinedButton(
@@ -438,7 +439,7 @@ fun VetVisitsScreen(
                                         val cleanPhone = visit.clinicPhone.filter { it.isDigit() || it == '+' }
                                         if (cleanPhone.isNotBlank()) {
                                             runCatching {
-                                                val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
+                                                val dialIntent = Intent(Intent.ACTION_DIAL, "tel:$cleanPhone".toUri())
                                                 context.startActivity(dialIntent)
                                             }
                                         }
@@ -499,6 +500,11 @@ private fun VetVisitDialog(
     var autoCreateReminder by remember(existing) { mutableStateOf(true) }
     var createChecklistLines by remember(existing) { mutableStateOf(true) }
 
+    val parsedWeight = weightText.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val weightInvalid = weightText.isNotBlank() && (parsedWeight == null || parsedWeight !in 1.0..3000.0)
+    val parsedCost = costText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+    val costInvalid = costText.isNotBlank() && (parsedCost == null || parsedCost < 0L)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "ثبت کامل ویزیت دامپزشک" else "ویرایش پرونده ویزیت") },
@@ -520,8 +526,12 @@ private fun VetVisitDialog(
                 )
                 OutlinedTextField(
                     value = weightText,
-                    onValueChange = { weightText = PersianDigits.toEn(it) },
+                    onValueChange = { raw ->
+                        weightText = PersianDigits.toEn(raw).filter { ch -> ch in '0'..'9' || ch == '.' }
+                    },
                     label = { Text("وزن در مطب (گرم)") },
+                    isError = weightInvalid,
+                    supportingText = if (weightInvalid) { { Text("عدد معتبر بین ۱ تا ۳۰۰۰ گرم وارد کنید.") } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true
                 )
@@ -559,8 +569,12 @@ private fun VetVisitDialog(
                 }
                 OutlinedTextField(
                     value = costText,
-                    onValueChange = { costText = PersianDigits.toEn(it) },
+                    onValueChange = { raw ->
+                        costText = PersianDigits.toEn(raw).filter { ch -> ch in '0'..'9' }.take(12)
+                    },
                     label = { Text("هزینه (تومان)") },
+                    isError = costInvalid,
+                    supportingText = if (costInvalid) { { Text("مبلغ معتبر وارد کنید.") } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
@@ -569,7 +583,6 @@ private fun VetVisitDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedWeight = weightText.trim().toDoubleOrNull()?.takeIf { it in 1.0..3000.0 }
                     onSave(
                         VetVisit(
                             id = existing?.id ?: "",
@@ -585,14 +598,14 @@ private fun VetVisitDialog(
                             treatment = treatment.trim().ifBlank { null },
                             vetOrders = vetOrders.trim().ifBlank { null },
                             nextVisitDate = nextVisitDate,
-                            cost = costText.trim().toLongOrNull(),
+                            cost = parsedCost,
                             createdAt = existing?.createdAt ?: System.currentTimeMillis()
                         ),
                         autoCreateReminder && nextVisitDate != null,
                         createChecklistLines && vetOrders.isNotBlank()
                     )
                 },
-                enabled = reason.trim().isNotEmpty(),
+                enabled = reason.trim().isNotEmpty() && !weightInvalid && !costInvalid,
                 modifier = Modifier.testTag("save_vet_visit_btn")
             ) { Text("ذخیره") }
         },

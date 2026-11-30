@@ -35,7 +35,9 @@ object PersianDigits {
     }
 
     // فرمت‌دهی عدد با جداکننده هزارگان و ارقام فارسی
-    fun formatFaNumber(number: Int): String {
+    fun formatFaNumber(number: Int): String = formatFaNumber(number.toLong())
+
+    fun formatFaNumber(number: Long): String {
         val raw = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(number)
         return toFa(raw.replace(',', '٬'))
     }

@@ -33,6 +33,8 @@ object BackupService {
     private const val MAX_ZIP_ENTRIES = 500
     private const val MAX_TABLE_ROWS = 25_000
     private val SAFE_PHOTO_ENTRY_REGEX = Regex("^photos/[A-Za-z0-9_.-]{1,120}\\.(jpg|jpeg|png)$")
+    private val TIME_HH_MM_REGEX = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$")
+    private val SAFE_INLINE_IMAGE_REGEX = Regex("^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\\r\\n]+$")
 
     suspend fun exportJson(repository: ParrotRepository): String {
         val snap = repository.getAllSnapshot()
@@ -461,12 +463,14 @@ object BackupService {
                     require(birdId in validBirdIds) { "یادآور به پرنده نامعتبر ارجاع دارد." }
                 }
                 require(InputSanitizer.isValidIsoDate(startDate)) { "تاریخ نامعتبر در یادآور." }
+                val normalizedTime = normalizeTimeHHmm(o.getString("time"))
+                    ?: throw IllegalArgumentException("ساعت نامعتبر در یادآور.")
                 Reminder(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
                     birdId = birdId,
                     kind = runCatching { ReminderKind.valueOf(o.getString("kind")) }.getOrDefault(ReminderKind.CUSTOM),
                     title = InputSanitizer.sanitizeSingleLine(o.getString("title"), 120),
-                    time = InputSanitizer.sanitizeSingleLine(o.getString("time"), 10),
+                    time = normalizedTime,
                     startDate = startDate,
                     repeat = runCatching { RepeatType.valueOf(o.getString("repeat")) }.getOrDefault(RepeatType.DAILY),
                     weekdays = weekdays,
@@ -479,10 +483,12 @@ object BackupService {
             val completions = tables.optJSONArray("reminderCompletions").toListNotNull { o ->
                 val reminderId = InputSanitizer.sanitizeSingleLine(o.getString("reminderId"), 80)
                 if (reminderId !in validReminderIds) return@toListNotNull null
+                val occurrenceDate = o.getString("occurrenceDate")
+                require(InputSanitizer.isValidIsoDate(occurrenceDate)) { "تاریخ نامعتبر در سابقه یادآور." }
                 ReminderCompletion(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 120),
                     reminderId = reminderId,
-                    occurrenceDate = o.getString("occurrenceDate"),
+                    occurrenceDate = occurrenceDate,
                     status = runCatching { CompletionStatus.valueOf(o.getString("status")) }.getOrDefault(CompletionStatus.DONE),
                     snoozeUntil = if (o.has("snoozeUntil") && !o.isNull("snoozeUntil")) o.getLong("snoozeUntil") else null,
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
@@ -537,6 +543,8 @@ object BackupService {
             val medications = tables.optJSONArray("medications").toList { o ->
                 val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
                 require(birdId in validBirdIds) { "دارو به پرنده نامعتبر ارجاع دارد." }
+                val startDate = o.getString("startDate")
+                require(InputSanitizer.isValidIsoDate(startDate)) { "تاریخ شروع نامعتبر در دارو." }
                 val tArr = o.optJSONArray("times")
                 val slots = if (tArr != null) {
                     (0 until tArr.length()).mapNotNull { runCatching { MedTimeSlot.valueOf(tArr.getString(it)) }.getOrNull() }
@@ -547,7 +555,7 @@ object BackupService {
                     name = InputSanitizer.sanitizeSingleLine(o.getString("name"), 120),
                     dose = o.optStringOrNull("dose")?.let { InputSanitizer.sanitizeSingleLine(it, 120) },
                     times = slots,
-                    startDate = o.getString("startDate"),
+                    startDate = startDate,
                     endDate = o.optStringOrNull("endDate")?.takeIf { InputSanitizer.isValidIsoDate(it) },
                     notes = o.optStringOrNull("notes")?.let { InputSanitizer.sanitizeMultiline(it, 500) },
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
@@ -557,10 +565,12 @@ object BackupService {
             val training = tables.optJSONArray("trainingSessions").toList { o ->
                 val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
                 require(birdId in validBirdIds) { "جلسه آموزش به پرنده نامعتبر ارجاع دارد." }
+                val date = o.getString("date")
+                require(InputSanitizer.isValidIsoDate(date)) { "تاریخ نامعتبر در جلسه آموزش." }
                 TrainingSession(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
                     birdId = birdId,
-                    date = o.getString("date"),
+                    date = date,
                     minutes = o.getInt("minutes").coerceIn(1, 600),
                     skill = InputSanitizer.sanitizeSingleLine(o.getString("skill"), 120),
                     rating = o.getInt("rating").coerceIn(1, 5),
@@ -572,11 +582,13 @@ object BackupService {
             val vocabulary = tables.optJSONArray("vocabulary").toList { o ->
                 val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
                 require(birdId in validBirdIds) { "واژه به پرنده نامعتبر ارجاع دارد." }
+                val learnedDate = o.getString("learnedDate")
+                require(InputSanitizer.isValidIsoDate(learnedDate)) { "تاریخ نامعتبر در واژگان." }
                 VocabularyItem(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
                     birdId = birdId,
                     word = InputSanitizer.sanitizeSingleLine(o.getString("word"), 80),
-                    learnedDate = o.getString("learnedDate"),
+                    learnedDate = learnedDate,
                     note = o.optStringOrNull("note")?.let { InputSanitizer.sanitizeSingleLine(it, 240) },
                     createdAt = o.optLong("createdAt", System.currentTimeMillis())
                 )
@@ -585,10 +597,12 @@ object BackupService {
             val breeding = tables.optJSONArray("breedingEvents").toList { o ->
                 val birdId = InputSanitizer.sanitizeSingleLine(o.getString("birdId"), 80)
                 require(birdId in validBirdIds) { "رویداد تولیدمثل به پرنده نامعتبر ارجاع دارد." }
+                val date = o.getString("date")
+                require(InputSanitizer.isValidIsoDate(date)) { "تاریخ نامعتبر در رویداد تولیدمثل." }
                 BreedingEvent(
                     id = InputSanitizer.sanitizeSingleLine(o.getString("id"), 80),
                     birdId = birdId,
-                    date = o.getString("date"),
+                    date = date,
                     type = runCatching { BreedingEventType.valueOf(o.getString("type")) }.getOrDefault(BreedingEventType.EGG_LAID),
                     count = if (o.has("count") && !o.isNull("count")) o.getInt("count").coerceIn(0, 50) else null,
                     note = o.optStringOrNull("note")?.let { InputSanitizer.sanitizeMultiline(it, 400) },
@@ -643,11 +657,25 @@ object BackupService {
                 "ارجاع تصویر نامعتبر در فایل پشتیبان."
             }
             val bytes = extractedPhotos[ref]
-            if (bytes != null && bytes.isNotEmpty()) {
-                return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            require(bytes != null && bytes.isNotEmpty() && bytes.size <= MAX_ENTRY_BYTES) {
+                "فایل تصویر ارجاع‌شده در بسته پشتیبان یافت نشد."
             }
+            val ext = if (ref.endsWith(".png", ignoreCase = true)) "png" else "jpeg"
+            return "data:image/$ext;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
         }
-        return obj.optStringOrNull("photo")
+        val inline = obj.optStringOrNull("photo")?.trim() ?: return null
+        if (inline.length > MAX_ENTRY_BYTES * 2 || !SAFE_INLINE_IMAGE_REGEX.matches(inline)) {
+            return null
+        }
+        return inline
+    }
+
+    private fun normalizeTimeHHmm(raw: String): String? {
+        val en = com.example.util.PersianDigits.toEn(raw).trim()
+        val match = TIME_HH_MM_REGEX.matchEntire(en) ?: return null
+        val hh = match.groupValues[1].toIntOrNull() ?: return null
+        val mm = match.groupValues[2].toIntOrNull() ?: return null
+        return String.format(java.util.Locale.US, "%02d:%02d", hh, mm)
     }
 
     private fun isZipArchive(bytes: ByteArray): Boolean {

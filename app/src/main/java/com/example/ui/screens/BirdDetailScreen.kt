@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.WeightService
@@ -258,7 +261,10 @@ private fun BirdHealthTab(
     val pendingOrdersCount = state.vetOrders.count { it.birdId == bird.id && !it.completed }
     val totalOrdersCount = state.vetOrders.count { it.birdId == bird.id }
     val meds = state.medications.filter { it.birdId == bird.id }
-    val todayISO = remember { JalaliUtils.todayISO() }
+    var todayISO by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        todayISO = JalaliUtils.todayISO()
+    }
     val oneYearAgoISO = remember(todayISO) { JalaliUtils.addDaysISO(todayISO, -365) }
     val latestVisit = visits.firstOrNull()
     val checkupDue = latestVisit == null || latestVisit.date < oneYearAgoISO
@@ -321,7 +327,7 @@ private fun BirdHealthTab(
                         )
                         Text("پیگیری دقیق گفته‌ها، تغذیه درمانی و آزمایش‌های تجویزی پزشک", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }
@@ -342,7 +348,7 @@ private fun BirdHealthTab(
                         Text("ویزیت‌های دامپزشکی (${PersianDigits.toFa(visits.size)})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("ثبت و پیگیری مراجعات، نام پزشک، آزمایش‌ها، تلفن و هزینه‌ها", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }
@@ -363,7 +369,7 @@ private fun BirdHealthTab(
                         Text("داروها و مکمل‌ها (${PersianDigits.toFa(meds.size)})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text("نوبت‌های صبح، ظهر و شب با نمایش در لیست امروز", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }

@@ -2,7 +2,7 @@ package com.example.security
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import java.net.InetAddress
 import java.net.URL
 
@@ -49,7 +49,7 @@ object InputSanitizer {
     fun openSafeExternalUrl(context: Context, rawUrl: String?): Boolean {
         if (!isSafeHttpsUrl(rawUrl)) return false
         return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl!!.trim())).apply {
+            val intent = Intent(Intent.ACTION_VIEW, rawUrl!!.trim().toUri()).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

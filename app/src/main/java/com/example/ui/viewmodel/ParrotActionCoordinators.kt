@@ -26,10 +26,19 @@ class BirdActions(
         launchSafe("داده‌های نمونه حذف شدند.") { birdsUseCase.clearDemoData() }
     }
 
-    fun saveBird(bird: Bird, isNew: Boolean, onSaved: (String) -> Unit = {}) {
+    fun saveBird(
+        bird: Bird,
+        isNew: Boolean,
+        onComplete: () -> Unit = {},
+        onSaved: (String) -> Unit = {}
+    ) {
         launchSafe(if (isNew) "پرنده جدید اضافه شد." else "اطلاعات پرنده به‌روزرسانی شد.") {
-            val savedId = birdsUseCase.saveBird(bird, isNew)
-            onSaved(savedId)
+            try {
+                val savedId = birdsUseCase.saveBird(bird, isNew)
+                onSaved(savedId)
+            } finally {
+                onComplete()
+            }
         }
     }
 
@@ -151,10 +160,18 @@ class ReminderActions(
     private val launchSafe: (String?, suspend () -> Unit) -> Job,
     private val showToast: (String) -> Unit
 ) {
-    fun saveReminder(reminder: Reminder, onSaved: () -> Unit = {}) {
+    fun saveReminder(
+        reminder: Reminder,
+        onComplete: () -> Unit = {},
+        onSaved: () -> Unit = {}
+    ) {
         launchSafe("یادآور ذخیره شد.") {
-            remindersUseCase.saveReminder(reminder, stateProvider().settings.notificationsEnabled)
-            onSaved()
+            try {
+                remindersUseCase.saveReminder(reminder, stateProvider().settings.notificationsEnabled)
+                onSaved()
+            } finally {
+                onComplete()
+            }
         }
     }
 
@@ -222,7 +239,7 @@ class SettingsActions(
 
     fun printBirdReport(context: Context, bird: Bird) {
         val state = stateProvider()
-        settingsPremiumUseCase.printBirdReport(
+        val started = settingsPremiumUseCase.printBirdReport(
             uiContext = context,
             bird = bird,
             weights = state.weights,
@@ -231,5 +248,8 @@ class SettingsActions(
             vetVisits = state.vetVisits,
             vetOrders = state.vetOrders
         )
+        if (!started) {
+            showToast("امکان باز کردن صفحه چاپ روی این دستگاه وجود ندارد.")
+        }
     }
 }

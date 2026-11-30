@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.BuildConfig
 import com.example.billing.BillingUiState
 import com.example.data.model.Bird
@@ -274,7 +277,7 @@ fun MoreScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    Icon(Icons.Default.ChevronLeft, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 }
             }
         }
@@ -320,7 +323,7 @@ private fun MoreRowItem(
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Default.ChevronLeft, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -478,10 +481,17 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var versionTaps by remember { mutableIntStateOf(0) }
+    var hasNotifPerm by remember {
+        mutableStateOf(NotificationService.hasNotificationPermission(context))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasNotifPerm = NotificationService.hasNotificationPermission(context)
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        hasNotifPerm = granted || NotificationService.hasNotificationPermission(context)
         onSetNotificationsEnabled(granted)
         if (!granted) {
             onShowMessage("دسترسی اعلان توسط سیستم رد شد.")
@@ -538,6 +548,21 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                    OutlinedButton(
+                        onClick = {
+                            NotificationService.openSettingsSafely(
+                                context,
+                                NotificationService.createNotificationSettingsIntent(context)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings_open_notif_settings_btn")
+                    ) {
+                        Icon(Icons.Default.NotificationsOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("باز کردن تنظیمات اعلان سیستم")
+                    }
+                }
                 OutlinedButton(
                     onClick = onOpenBatteryGuide,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("settings_battery_guide_btn")

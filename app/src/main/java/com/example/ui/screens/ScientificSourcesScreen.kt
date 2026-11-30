@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.ui.components.VetDisclaimerBanner
 
 private data class ScientificSourceItem(
@@ -129,7 +129,7 @@ fun ScientificSourcesScreen(modifier: Modifier = Modifier) {
                         onClick = {
                             runCatching {
                                 context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(source.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    Intent(Intent.ACTION_VIEW, source.url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             }
                         },

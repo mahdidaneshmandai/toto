@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.WeightAlertLevel
@@ -365,8 +367,19 @@ fun CareLogTabContent(
     onOpenIllness: () -> Unit = {},
     onOpenVetVisits: () -> Unit = {}
 ) {
-    var selectedDate by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    var lastSeenToday by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    var selectedDate by remember { mutableStateOf(lastSeenToday) }
     var detailTargetType by remember { mutableStateOf<CareType?>(null) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val nowToday = JalaliUtils.todayISO()
+        if (nowToday != lastSeenToday) {
+            if (selectedDate == lastSeenToday) {
+                selectedDate = nowToday
+            }
+            lastSeenToday = nowToday
+        }
+    }
 
     val birdLogs = remember(state.careLogs, bird.id) {
         state.careLogs.filter { it.birdId == bird.id }

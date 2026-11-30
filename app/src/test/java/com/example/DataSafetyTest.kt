@@ -11,6 +11,7 @@ import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
 import com.example.data.model.*
 import com.example.domain.service.BackupService
+import com.example.util.ImageUtils
 import com.example.util.JalaliUtils
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -405,5 +406,71 @@ class DataSafetyTest {
         assertEquals("keep_bird", snapAfterRollback.birds.single().id)
         assertEquals(1, snapAfterRollback.weights.size)
         assertEquals("keep_weight", snapAfterRollback.weights.single().id)
+    }
+
+    @Test
+    fun backupRejectsInvalidDatesTimesAndMissingPhotoRef() {
+        val validDate = JalaliUtils.todayISO()
+
+        val badTimeJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "reminders":[{"id":"r1","birdId":"b1","kind":"FEED","title":"غذا","time":"25:99","startDate":"$validDate","repeat":"DAILY"}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badTimeJson).isFailure)
+
+        val badMedDateJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "medications":[{"id":"m1","birdId":"b1","name":"دارو","times":["MORNING"],"startDate":"invalid-date"}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badMedDateJson).isFailure)
+
+        val badTrainingDateJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "trainingSessions":[{"id":"t1","birdId":"b1","date":"9999-99-99","minutes":10,"skill":"step","rating":5}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badTrainingDateJson).isFailure)
+
+        val badVocabDateJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "vocabulary":[{"id":"v1","birdId":"b1","word":"سلام","learnedDate":"1404/01/01"}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badVocabDateJson).isFailure)
+
+        val badBreedingDateJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "breedingEvents":[{"id":"be1","birdId":"b1","date":"2026-13-01","type":"EGG_LAID","count":2}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badBreedingDateJson).isFailure)
+
+        val badCompletionDateJson = """
+            {"version":2,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel"}],
+            "reminders":[{"id":"r1","birdId":"b1","kind":"FEED","title":"غذا","time":"09:00","startDate":"$validDate","repeat":"DAILY"}],
+            "reminderCompletions":[{"id":"c1","reminderId":"r1","occurrenceDate":"bad","status":"DONE"}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(badCompletionDateJson).isFailure)
+
+        val missingPhotoRefJson = """
+            {"version":3,"tables":{"birds":[{"id":"b1","name":"کیوی","speciesId":"cockatiel","photoRef":"photos/missing.jpg","photo":"data:image/jpeg;base64,AAAA"}]}}
+        """.trimIndent()
+        assertTrue(BackupService.parseAndValidate(missingPhotoRefJson, extractedPhotos = emptyMap()).isFailure)
+    }
+
+    @Test
+    fun imageUtilsCachesDecodedBitmapAndRejectsMalformedOrOversizedBase64() {
+        val bmp = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+        val out = ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
+        val dataUri = "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+
+        val decoded = ImageUtils.decodeBase64ToImageBitmap(dataUri)
+        assertNotNull(decoded)
+        val cached = ImageUtils.getCachedBitmap(dataUri)
+        assertSame(decoded, cached)
+
+        assertNull(ImageUtils.decodeBase64ToImageBitmap(null))
+        assertNull(ImageUtils.decodeBase64ToImageBitmap(""))
+        assertNull(ImageUtils.decodeBase64ToImageBitmap("%%%not_base64%%%"))
+        assertNull(ImageUtils.decodeBase64ToImageBitmap("A".repeat(2_500_001)))
     }
 }

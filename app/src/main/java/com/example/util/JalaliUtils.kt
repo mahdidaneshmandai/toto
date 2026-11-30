@@ -192,13 +192,8 @@ object JalaliUtils {
         return persianWeekdayIndex(jalaliToISO(jy, jm, jd))
     }
 
-    // بررسی سال کبیسه شمسی (الگوریتم ۳۳ ساله دقیق در بازه ۱۳۰۰ تا ۱۵۰۰)
-    fun isJalaliLeapYear(jy: Int): Boolean {
-        val breaks = intArrayOf(1, 5, 9, 13, 17, 22, 26, 30)
-        val mod = ((jy - 474) % 2820 + 2820) % 2820 + 474
-        val mod33 = (mod + 38) * 682 % 2816
-        return mod33 < 682 || breaks.contains((jy % 33 + 33) % 33) && false
-    }
+    // بررسی سال کبیسه شمسی (الگوریتم دقیق هم‌راستا با محاسبه طول اسفند)
+    fun isJalaliLeapYear(jy: Int): Boolean = jalaliCalLeap(jy)
 
     // بررسی کبیسه دقیق با الگوریتم رسمی تبدیل کاظم/برکوفسکی
     private fun jalaliCalLeap(jy: Int): Boolean {

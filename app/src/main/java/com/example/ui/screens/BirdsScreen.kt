@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.Bird
 import com.example.data.model.Gender
 import com.example.data.staticdata.SpeciesData
@@ -30,6 +33,9 @@ import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.ImageUtils
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // صفحه لیست پرنده‌ها همراه با محدودیت نسخه رایگان (حداکثر ۱ پرنده)
 @Composable
@@ -41,6 +47,10 @@ fun BirdsListScreen(
     modifier: Modifier = Modifier
 ) {
     var showPremiumDialog by remember { mutableStateOf(false) }
+    var todayISO by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        todayISO = JalaliUtils.todayISO()
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (state.birds.isEmpty()) {
@@ -60,14 +70,16 @@ fun BirdsListScreen(
             ) {
                 items(state.birds, key = { it.id }) { bird ->
                     val species = SpeciesData.findById(bird.speciesId)
-                    val birdWeights = state.weights.filter { it.birdId == bird.id }
-                    val stats = WeightService.computeStats(birdWeights)
-                    val nextRem = ReminderService.getOccurrencesForDate(
-                        JalaliUtils.todayISO(),
-                        state.reminders.filter { it.birdId == null || it.birdId == bird.id },
-                        state.completions,
-                        state.medications.filter { it.birdId == bird.id }
-                    ).firstOrNull { it.state != com.example.domain.service.OccurrenceState.DONE }
+                    val birdWeights = remember(state.weights, bird.id) { state.weights.filter { it.birdId == bird.id } }
+                    val stats = remember(birdWeights) { WeightService.computeStats(birdWeights) }
+                    val nextRem = remember(todayISO, state.reminders, state.completions, state.medications, bird.id) {
+                        ReminderService.getOccurrencesForDate(
+                            todayISO,
+                            state.reminders.filter { it.birdId == null || it.birdId == bird.id },
+                            state.completions,
+                            state.medications.filter { it.birdId == bird.id }
+                        ).firstOrNull { it.state != com.example.domain.service.OccurrenceState.DONE }
+                    }
 
                     Card(
                         onClick = { onBirdClick(bird.id) },
@@ -108,7 +120,7 @@ fun BirdsListScreen(
                                 }
                             }
                             Icon(
-                                Icons.Default.ChevronLeft,
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "مشاهده جزئیات",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -166,9 +178,11 @@ fun BirdEditScreen(
     existingBird: Bird?,
     onSave: (Bird) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSaving: Boolean = false
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(existingBird) { mutableStateOf(existingBird?.name ?: "") }
     var speciesId by remember(existingBird) { mutableStateOf(existingBird?.speciesId ?: SpeciesData.all.first().id) }
     var gender by remember(existingBird) { mutableStateOf(existingBird?.gender ?: Gender.UNKNOWN) }
@@ -178,13 +192,29 @@ fun BirdEditScreen(
     var cageNote by remember(existingBird) { mutableStateOf(existingBird?.cageNote ?: "") }
     var notes by remember(existingBird) { mutableStateOf(existingBird?.notes ?: "") }
     var speciesMenuOpen by remember { mutableStateOf(false) }
+    var isCompressingPhoto by remember { mutableStateOf(false) }
+    var photoError by remember { mutableStateOf<String?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            val compressed = ImageUtils.compressUriToBase64(context, uri, maxSize = 512, quality = 70)
-            if (compressed != null) photo = compressed
+            isCompressingPhoto = true
+            photoError = null
+            scope.launch {
+                try {
+                    val compressed = withContext(Dispatchers.IO) {
+                        ImageUtils.compressUriToBase64(context, uri, maxSize = 512, quality = 70)
+                    }
+                    if (compressed != null) {
+                        photo = compressed
+                    } else {
+                        photoError = "امکان پردازش تصویر انتخاب‌شده وجود ندارد."
+                    }
+                } finally {
+                    isCompressingPhoto = false
+                }
+            }
         }
     }
 
@@ -193,7 +223,7 @@ fun BirdEditScreen(
         name.trim().length > 30 -> "نام نباید بیشتر از ۳۰ کاراکتر باشد."
         else -> null
     }
-    val isValid = nameError == null && speciesId.isNotBlank()
+    val isValid = nameError == null && speciesId.isNotBlank() && !isSaving && !isCompressingPhoto
 
     Column(
         modifier = modifier
@@ -218,20 +248,37 @@ fun BirdEditScreen(
             )
             Column {
                 OutlinedButton(
+                    enabled = !isCompressingPhoto && !isSaving,
                     onClick = {
                         photoPicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     }
                 ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("انتخاب عکس از گالری")
+                    if (isCompressingPhoto) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("در حال آماده‌سازی...")
+                    } else {
+                        Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("انتخاب عکس از گالری")
+                    }
                 }
-                if (photo != null) {
-                    TextButton(onClick = { photo = null }) {
+                if (photo != null && !isCompressingPhoto) {
+                    TextButton(
+                        enabled = !isSaving,
+                        onClick = { photo = null; photoError = null }
+                    ) {
                         Text("حذف عکس", color = MaterialTheme.colorScheme.error)
                     }
+                }
+                if (photoError != null) {
+                    Text(
+                        text = photoError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
@@ -331,6 +378,7 @@ fun BirdEditScreen(
         ) {
             OutlinedButton(
                 onClick = onCancel,
+                enabled = !isSaving,
                 modifier = Modifier.weight(1f).height(50.dp)
             ) {
                 Text("انصراف")
@@ -355,7 +403,15 @@ fun BirdEditScreen(
                 enabled = isValid,
                 modifier = Modifier.weight(1f).height(50.dp).testTag("bird_save_btn")
             ) {
-                Text("ذخیره پروفایل")
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Text("ذخیره پروفایل")
+                }
             }
         }
     }

@@ -17,8 +17,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
@@ -137,7 +139,7 @@ fun ParrotYarAppNavigation(
                     },
                     navigationIcon = {
                         if (!showBottomBar) {
-                            IconButton(onClick = { navController.popBackStack() }) {
+                            IconButton(onClick = { navController.safePopBackStack() }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "بازگشت"
@@ -269,17 +271,26 @@ fun ParrotYarAppNavigation(
             }
 
             composable(Routes.BIRD_NEW) {
+                var isSaving by remember { mutableStateOf(false) }
                 BirdEditScreen(
                     existingBird = null,
+                    isSaving = isSaving,
                     onSave = { bird ->
-                        viewModel.birdActions.saveBird(bird, isNew = true) { savedId ->
-                            navController.navigate(Routes.birdDetail(savedId)) {
-                                popUpTo(Routes.HOME)
+                        if (!isSaving) {
+                            isSaving = true
+                            viewModel.birdActions.saveBird(
+                                bird = bird,
+                                isNew = true,
+                                onComplete = { isSaving = false }
+                            ) { savedId ->
+                                navController.navigate(Routes.birdDetail(savedId)) {
+                                    popUpTo(Routes.HOME)
+                                }
                             }
                         }
                     },
                     onCancel = {
-                        if (!navController.popBackStack()) {
+                        if (!navController.safePopBackStack()) {
                             navController.navigate(Routes.HOME)
                         }
                     }
@@ -314,7 +325,7 @@ fun ParrotYarAppNavigation(
                     onSaveBreedingEvent = { viewModel.careActions.saveBreedingEvent(it) },
                     onDeleteBreedingEvent = { viewModel.careActions.deleteBreedingEvent(it) },
                     onEditBird = { id -> navController.navigate(Routes.birdEdit(id)) },
-                    onBirdDeleted = { navController.popBackStack() },
+                    onBirdDeleted = { navController.safePopBackStack() },
                     onNavigateToVetVisits = { id -> navController.navigate(Routes.vetVisits(id)) },
                     onNavigateToVetOrders = { id -> navController.navigate(Routes.vetOrders(id)) },
                     onNavigateToMedications = { id -> navController.navigate(Routes.medications(id)) },
@@ -332,14 +343,23 @@ fun ParrotYarAppNavigation(
             ) { entry ->
                 val birdId = entry.arguments?.getString("birdId") ?: ""
                 val existing = state.birds.firstOrNull { it.id == birdId }
+                var isSaving by remember { mutableStateOf(false) }
                 BirdEditScreen(
                     existingBird = existing,
+                    isSaving = isSaving,
                     onSave = { bird ->
-                        viewModel.birdActions.saveBird(bird, isNew = false) {
-                            navController.popBackStack()
+                        if (!isSaving) {
+                            isSaving = true
+                            viewModel.birdActions.saveBird(
+                                bird = bird,
+                                isNew = false,
+                                onComplete = { isSaving = false }
+                            ) {
+                                navController.safePopBackStack()
+                            }
                         }
                     },
-                    onCancel = { navController.popBackStack() }
+                    onCancel = { navController.safePopBackStack() }
                 )
             }
 
@@ -359,12 +379,24 @@ fun ParrotYarAppNavigation(
             }
 
             composable(Routes.REMINDER_NEW) {
+                var isSaving by remember { mutableStateOf(false) }
                 ReminderEditScreen(
                     existing = null,
                     birds = state.birds,
                     defaultBirdId = state.selectedBird?.id,
-                    onSave = { rem -> viewModel.reminderActions.saveReminder(rem) { navController.popBackStack() } },
-                    onCancel = { navController.popBackStack() }
+                    isSaving = isSaving,
+                    onSave = { rem ->
+                        if (!isSaving) {
+                            isSaving = true
+                            viewModel.reminderActions.saveReminder(
+                                reminder = rem,
+                                onComplete = { isSaving = false }
+                            ) {
+                                navController.safePopBackStack()
+                            }
+                        }
+                    },
+                    onCancel = { navController.safePopBackStack() }
                 )
             }
 
@@ -374,12 +406,24 @@ fun ParrotYarAppNavigation(
             ) { entry ->
                 val remId = entry.arguments?.getString("reminderId") ?: ""
                 val existing = state.reminders.firstOrNull { it.id == remId }
+                var isSaving by remember { mutableStateOf(false) }
                 ReminderEditScreen(
                     existing = existing,
                     birds = state.birds,
                     defaultBirdId = state.selectedBird?.id,
-                    onSave = { rem -> viewModel.reminderActions.saveReminder(rem) { navController.popBackStack() } },
-                    onCancel = { navController.popBackStack() }
+                    isSaving = isSaving,
+                    onSave = { rem ->
+                        if (!isSaving) {
+                            isSaving = true
+                            viewModel.reminderActions.saveReminder(
+                                reminder = rem,
+                                onComplete = { isSaving = false }
+                            ) {
+                                navController.safePopBackStack()
+                            }
+                        }
+                    },
+                    onCancel = { navController.safePopBackStack() }
                 )
             }
 
@@ -537,6 +581,10 @@ fun ParrotYarAppNavigation(
                         onDeleteEvent = { viewModel.careActions.deleteBreedingEvent(it) },
                         onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
                     )
+                } else {
+                    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                        EmptyStateCard("پرنده‌ای انتخاب نشده", "ابتدا یک پرنده اضافه کنید.")
+                    }
                 }
             }
 
@@ -599,6 +647,15 @@ fun ParrotYarAppNavigation(
                 BatteryGuideScreen()
             }
         }
+    }
+}
+
+private fun NavHostController.safePopBackStack(): Boolean {
+    val state = currentBackStackEntry?.lifecycle?.currentState
+    return if (state != null && state.isAtLeast(Lifecycle.State.RESUMED)) {
+        popBackStack()
+    } else {
+        false
     }
 }
 

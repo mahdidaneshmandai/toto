@@ -6,12 +6,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.TrainingSession
 import com.example.util.JalaliUtils
 import com.example.util.PersianDigits
@@ -22,7 +27,10 @@ fun TrainingWeeklyBarChart(
     sessions: List<TrainingSession>,
     modifier: Modifier = Modifier
 ) {
-    val today = JalaliUtils.todayISO()
+    var today by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        today = JalaliUtils.todayISO()
+    }
     val days = remember(sessions, today) {
         (6 downTo 0).map { offset ->
             val d = JalaliUtils.addDaysISO(today, -offset)

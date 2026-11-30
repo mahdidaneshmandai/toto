@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.R
 import com.example.ai.MagazineArticle
 import com.example.ai.MagazineUiState
@@ -59,8 +61,12 @@ fun HomeScreen(
     onLoadDemoData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val todayISO = remember { JalaliUtils.todayISO() }
-    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    var todayISO by remember { mutableStateOf(JalaliUtils.todayISO()) }
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        todayISO = JalaliUtils.todayISO()
+        currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    }
     val greeting = persianGreetingForHour(currentHour)
     val bird = state.selectedBird
 

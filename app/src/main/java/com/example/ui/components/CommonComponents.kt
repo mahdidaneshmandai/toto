@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -30,6 +31,8 @@ import com.example.R
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
 import com.example.util.ImageUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // آواتار دایره‌ای پرنده (عکس ذخیره‌شده یا نشان رنگی با حرف اول نام)
 @Composable
@@ -38,10 +41,22 @@ fun BirdAvatar(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val bitmap = remember(bird?.photo) { ImageUtils.decodeBase64ToImageBitmap(bird?.photo) }
+    val photo = bird?.photo
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = ImageUtils.getCachedBitmap(photo),
+        key1 = photo
+    ) {
+        value = if (photo.isNullOrBlank()) {
+            null
+        } else {
+            ImageUtils.getCachedBitmap(photo) ?: withContext(Dispatchers.Default) {
+                ImageUtils.decodeBase64ToImageBitmap(photo)
+            }
+        }
+    }
     if (bitmap != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = bitmap!!,
             contentDescription = bird?.name ?: "تصویر طوطی",
             contentScale = ContentScale.Crop,
             modifier = modifier

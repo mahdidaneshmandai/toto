@@ -182,6 +182,7 @@ fun TrainingScreen(
         var date by remember { mutableStateOf(JalaliUtils.todayISO()) }
         var rating by remember { mutableIntStateOf(4) }
         val mins = PersianDigits.toEn(minsText).toIntOrNull()
+        val minsInvalid = minsText.isNotBlank() && (mins == null || mins !in 1..600)
 
         AlertDialog(
             onDismissRequest = { showSessionDialog = false },
@@ -191,8 +192,12 @@ fun TrainingScreen(
                     OutlinedTextField(value = skill, onValueChange = { skill = it }, label = { Text("مهارت یا کلمه تمرینی *") }, singleLine = true)
                     OutlinedTextField(
                         value = minsText,
-                        onValueChange = { minsText = PersianDigits.toEn(it) },
+                        onValueChange = { raw ->
+                            minsText = PersianDigits.toEn(raw).filter { ch -> ch in '0'..'9' }.take(3)
+                        },
                         label = { Text("مدت (دقیقه) *") },
+                        isError = minsInvalid,
+                        supportingText = if (minsInvalid) { { Text("عدد معتبر بین ۱ تا ۶۰۰ دقیقه وارد کنید.") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
@@ -208,14 +213,14 @@ fun TrainingScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (mins != null && mins > 0) {
+                        if (mins != null && mins in 1..600) {
                             onSaveSession(
                                 TrainingSession("", bird.id, date, mins, skill.trim(), rating)
                             )
                             showSessionDialog = false
                         }
                     },
-                    enabled = skill.trim().isNotEmpty() && mins != null && mins > 0
+                    enabled = skill.trim().isNotEmpty() && mins != null && mins in 1..600
                 ) { Text("ثبت") }
             },
             dismissButton = { TextButton(onClick = { showSessionDialog = false }) { Text("انصراف") } }
@@ -337,6 +342,8 @@ fun BreedingScreen(
         var date by remember { mutableStateOf(JalaliUtils.todayISO()) }
         var countText by remember { mutableStateOf("1") }
         var note by remember { mutableStateOf("") }
+        val parsedCount = countText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        val countInvalid = countText.isNotBlank() && (parsedCount == null || parsedCount !in 1..50)
 
         AlertDialog(
             onDismissRequest = { showDialog = false },
@@ -351,8 +358,12 @@ fun BreedingScreen(
                     JalaliDateField(label = "تاریخ", isoDate = date, onDateSelected = { date = it })
                     OutlinedTextField(
                         value = countText,
-                        onValueChange = { countText = PersianDigits.toEn(it) },
+                        onValueChange = { raw ->
+                            countText = PersianDigits.toEn(raw).filter { ch -> ch in '0'..'9' }.take(2)
+                        },
                         label = { Text("تعداد") },
+                        isError = countInvalid,
+                        supportingText = if (countInvalid) { { Text("تعداد باید بین ۱ تا ۵۰ باشد.") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
@@ -360,19 +371,22 @@ fun BreedingScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveEvent(
-                        BreedingEvent(
-                            id = "",
-                            birdId = bird.id,
-                            date = date,
-                            type = type,
-                            count = countText.toIntOrNull(),
-                            note = note.trim().ifBlank { null }
+                Button(
+                    onClick = {
+                        onSaveEvent(
+                            BreedingEvent(
+                                id = "",
+                                birdId = bird.id,
+                                date = date,
+                                type = type,
+                                count = parsedCount,
+                                note = note.trim().ifBlank { null }
+                            )
                         )
-                    )
-                    showDialog = false
-                }) { Text("ذخیره") }
+                        showDialog = false
+                    },
+                    enabled = !countInvalid
+                ) { Text("ذخیره") }
             },
             dismissButton = { TextButton(onClick = { showDialog = false }) { Text("انصراف") } }
         )

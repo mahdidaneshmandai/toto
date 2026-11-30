@@ -251,7 +251,7 @@ class SettingsPremiumUseCase(
         medications: List<Medication>,
         vetVisits: List<VetVisit>,
         vetOrders: List<VetOrder>
-    ) {
+    ): Boolean {
         val html = ReportService.buildReportHtml(
             bird = bird,
             weights = weights.filter { it.birdId == bird.id },
@@ -260,6 +260,6 @@ class SettingsPremiumUseCase(
             vetVisits = vetVisits.filter { it.birdId == bird.id },
             vetOrders = vetOrders.filter { it.birdId == bird.id }
         )
-        ReportService.printReportHtml(uiContext, bird.name, html)
+        return ReportService.printReportHtml(uiContext, bird.name, html)
     }
 }

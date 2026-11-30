@@ -85,4 +85,21 @@ class ParrotYarDomainTest {
         assertTrue(FirstAidData.cards.size >= 7)
         assertEquals(IllnessUrgency.URGENT, IllnessSignsData.evaluateUrgency(setOf("breathing")))
     }
+
+    @Test
+    fun jalaliIsLeapYearMatchesMonthLengthAcrossCentury() {
+        for (jy in 1350..1450) {
+            assertEquals(
+                "Leap year mismatch for Jalali year $jy",
+                JalaliUtils.jalaliMonthLength(jy, 12) == 30,
+                JalaliUtils.isJalaliLeapYear(jy)
+            )
+        }
+    }
+
+    @Test
+    fun persianDigitsFormatFaNumberHandlesLongValuesWithoutOverflow() {
+        assertEquals("۰", PersianDigits.formatFaNumber(0L))
+        assertEquals("۳٬۰۰۰٬۰۰۰٬۰۰۰", PersianDigits.formatFaNumber(3_000_000_000L))
+    }
 }

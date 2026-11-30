@@ -1,8 +1,16 @@
 package com.example.domain.service
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
 import android.print.PrintManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.example.data.model.*
@@ -330,8 +338,13 @@ object ReportService {
     }
 
     // فراخوانی دیالوگ چاپ و ذخیره PDF بومی اندروید از طریق WebView امن‌شده و PrintManager
-    fun printReportHtml(context: Context, birdName: String, html: String) {
-        val webView = WebView(context).apply {
+    fun printReportHtml(context: Context, birdName: String, html: String): Boolean {
+        val activity = context.findActivity()
+        val uiContext: Context = activity ?: context
+        val printManager = uiContext.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
+        if (activity != null && (activity.isFinishing || activity.isDestroyed)) return false
+
+        val webView = WebView(uiContext).apply {
             settings.javaScriptEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -342,18 +355,77 @@ object ReportService {
             settings.allowUniversalAccessFromFileURLs = false
         }
         webView.webViewClient = object : WebViewClient() {
+            private var destroyed = false
+
             override fun onPageFinished(view: WebView?, url: String?) {
-                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+                if (destroyed) return
+                val hostActivity = uiContext.findActivity()
+                if (hostActivity != null && (hostActivity.isFinishing || hostActivity.isDestroyed)) {
+                    destroyed = true
+                    webView.destroy()
+                    return
+                }
                 val jobName = "طوطی‌یار - گزارش $birdName"
-                val adapter = webView.createPrintDocumentAdapter(jobName)
+                val delegate = webView.createPrintDocumentAdapter(jobName)
+                val cleaningAdapter = object : PrintDocumentAdapter() {
+                    override fun onStart() = delegate.onStart()
+
+                    override fun onLayout(
+                        oldAttributes: PrintAttributes?,
+                        newAttributes: PrintAttributes?,
+                        cancellationSignal: CancellationSignal?,
+                        callback: LayoutResultCallback?,
+                        extras: Bundle?
+                    ) = delegate.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+
+                    override fun onWrite(
+                        pages: Array<out PageRange>?,
+                        destination: ParcelFileDescriptor?,
+                        cancellationSignal: CancellationSignal?,
+                        callback: WriteResultCallback?
+                    ) = delegate.onWrite(pages, destination, cancellationSignal, callback)
+
+                    override fun onFinish() {
+                        try {
+                            delegate.onFinish()
+                        } finally {
+                            if (!destroyed) {
+                                destroyed = true
+                                webView.destroy()
+                            }
+                        }
+                    }
+                }
                 val attrs = PrintAttributes.Builder()
                     .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                     .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                     .build()
-                printManager.print(jobName, adapter, attrs)
+                runCatching {
+                    printManager.print(jobName, cleaningAdapter, attrs)
+                }.onFailure {
+                    if (!destroyed) {
+                        destroyed = true
+                        webView.destroy()
+                    }
+                }
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                if (!destroyed) {
+                    destroyed = true
+                    webView.destroy()
+                }
+                return true
             }
         }
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        return true
+    }
+
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 
     private fun escapeHtml(text: String): String {
