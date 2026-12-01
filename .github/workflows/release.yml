@@ -60,6 +60,13 @@ jobs:
             printf 'RELEASE_CERT_SHA256=%s\n' "$CERT_SHA"
           } > "${{ github.workspace }}/.env"
 
+      - name: نمایش اثرانگشت گواهی
+        env:
+          STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          SHA=$(keytool -list -v -keystore "${{ github.workspace }}/my-upload-key.jks" -alias upload -storepass:env STORE_PASS | awk -F'SHA256: ' '/SHA256:/{print $2; exit}' | tr -d ': \r\n')
+          echo "CERT_SHA256=$SHA" >> "$GITHUB_STEP_SUMMARY"
+
       - name: ساخت APK و AAB امضاشده با شناسه ir.parrotyar.app
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
