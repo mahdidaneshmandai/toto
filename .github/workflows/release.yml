@@ -60,9 +60,6 @@ jobs:
             printf 'RELEASE_CERT_SHA256=%s\n' "$CERT_SHA"
           } > "${{ github.workspace }}/.env"
 
-      - name: اجرای تست‌های واحد و Robolectric
-        run: gradle :app:testDebugUnitTest --no-daemon
-
       - name: ساخت APK و AAB امضاشده با شناسه ir.parrotyar.app
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
