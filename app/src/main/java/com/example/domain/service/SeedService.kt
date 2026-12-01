@@ -197,7 +197,7 @@ object SeedService {
                 id = "demo_med_1",
                 birdId = kiwiId,
                 name = "مکمل کلسیم و ویتامین D3",
-                dose = "۲ قطره در ۳۰ سی‌سی آب",
+                dose = "مقدار را فقط دامپزشک تعیین می‌کند",
                 times = listOf(MedTimeSlot.MORNING),
                 startDate = JalaliUtils.addDaysISO(today, -3),
                 endDate = JalaliUtils.addDaysISO(today, 10),

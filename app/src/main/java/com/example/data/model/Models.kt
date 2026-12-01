@@ -220,6 +220,7 @@ data class AppSettings(
     val darkMode: DarkModePref = DarkModePref.SYSTEM,
     val notificationsEnabled: Boolean = true,
     val onboardingDone: Boolean = false,
+    val medicalDisclaimerAccepted: Boolean = false,
     val selectedBirdId: String? = null,
     val demoDataLoaded: Boolean = false,
     val isPremium: Boolean = false

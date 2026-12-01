@@ -57,6 +57,8 @@ fun WeightTabContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { VetDisclaimerBanner() }
+
         if (stats.alert != null) {
             item {
                 val isRed = stats.alert.level == WeightAlertLevel.URGENT_RED
@@ -393,6 +395,8 @@ fun CareLogTabContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item { VetDisclaimerBanner() }
+
         // ناوبری روز و شمارنده استریک
         item {
             Card(

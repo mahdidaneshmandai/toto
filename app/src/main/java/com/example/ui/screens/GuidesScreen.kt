@@ -46,6 +46,8 @@ fun GuidesHubScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { VetDisclaimerBanner() }
+
         item {
             Text(
                 text = "دانشنامه و مجله طوطی‌یار",
@@ -119,7 +121,6 @@ fun GuidesHubScreen(
                 onClick = onOpenScientificSources
             )
         }
-        item { VetDisclaimerBanner() }
     }
 }
 
@@ -193,6 +194,8 @@ fun SpeciesListScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
+        VetDisclaimerBanner()
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -281,6 +284,7 @@ fun SpeciesDetailScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        VetDisclaimerBanner()
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(sp.nameFa, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -312,7 +316,6 @@ fun SpeciesDetailScreen(
         BulletSectionCard("بیماری‌های شایع", sp.commonDiseases)
         BulletSectionCard("غنی‌سازی و بازی", sp.enrichment)
         BulletSectionCard("نکات کلیدی نگهداری", sp.careTips)
-        VetDisclaimerBanner()
     }
 }
 
@@ -351,6 +354,8 @@ fun FoodsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
+        VetDisclaimerBanner()
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -374,7 +379,6 @@ fun FoodsScreen(
         Spacer(Modifier.height(10.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { VetDisclaimerBanner() }
             items(filtered, key = { it.id }) { food ->
                 val unlocked = isPremium || food.freeTier
                 FoodRowCard(food = food, unlocked = unlocked, onUpgradeClick = onUpgradeClick)

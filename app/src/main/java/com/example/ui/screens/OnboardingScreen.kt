@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -15,7 +16,11 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,6 +69,7 @@ fun OnboardingScreen(
 
     val pagerState = rememberPagerState(pageCount = { slides.size })
     val scope = rememberCoroutineScope()
+    var consentAccepted by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -86,7 +93,10 @@ fun OnboardingScreen(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(onClick = onLoadDemoData) {
+                TextButton(
+                    onClick = onLoadDemoData,
+                    enabled = consentAccepted
+                ) {
                     Text("امتحان با داده نمونه")
                 }
             }
@@ -178,7 +188,29 @@ fun OnboardingScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable { consentAccepted = !consentAccepted }
+            ) {
+                Checkbox(
+                    checked = consentAccepted,
+                    onCheckedChange = { consentAccepted = it },
+                    modifier = Modifier.testTag("onboarding_consent_checkbox")
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.vet_disclaimer_consent_checkbox),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             if (pagerState.currentPage < slides.lastIndex) {
                 Button(
@@ -195,6 +227,7 @@ fun OnboardingScreen(
             } else {
                 Button(
                     onClick = onAddFirstBird,
+                    enabled = consentAccepted,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
@@ -210,6 +243,7 @@ fun OnboardingScreen(
 
             OutlinedButton(
                 onClick = onLoadDemoData,
+                enabled = consentAccepted,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)

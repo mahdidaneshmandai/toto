@@ -231,7 +231,7 @@ class ParrotYarDebugAgentTest {
             vetOrders = "افزایش پلت"
         )
         val order = VetOrder("vo1", "b1", "v1", "جدا کردن از دان روغنی <img src=x>", VetOrderCategory.DIET)
-        val med = Medication("m1", "b1", "پروبیوتیک", "۱ قطره", listOf(MedTimeSlot.MORNING), JalaliUtils.todayISO(), notes = "تکمیل دوره")
+        val med = Medication("m1", "b1", "پروبیوتیک", "مقدار را فقط دامپزشک تعیین می‌کند", listOf(MedTimeSlot.MORNING), JalaliUtils.todayISO(), notes = "تکمیل دوره")
         val warnLog = CareLog("cl1", "b1", JalaliUtils.todayISO(), CareType.ABNORMAL_DROPPINGS, note = "تغییر رنگ")
 
         val html = ReportService.buildReportHtml(

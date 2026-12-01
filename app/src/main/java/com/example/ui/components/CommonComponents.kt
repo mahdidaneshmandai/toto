@@ -1,15 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Emergency
+import androidx.compose.material.icons.outlined.MedicalInformation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,14 +27,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.model.*
 import com.example.data.staticdata.SpeciesData
+import com.example.ui.theme.AppTextStyles
+import com.example.ui.theme.Spacing
 import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -345,31 +354,130 @@ fun ConfirmActionDialog(
 
 // تذکر دلسوزانه و تخصصی دامپزشکی در تمام بخش‌های سلامت و مراقبت
 @Composable
-fun VetDisclaimerBanner(modifier: Modifier = Modifier) {
+fun VetDisclaimerBanner(
+    modifier: Modifier = Modifier,
+    isEmergency: Boolean = false
+) {
+    val containerColor = if (isEmergency) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val borderColor = if (isEmergency) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+    val contentColor = if (isEmergency) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val iconTint = if (isEmergency) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val iconVector = if (isEmergency) Icons.Outlined.Emergency else Icons.Outlined.MedicalInformation
+    val iconDescription = stringResource(
+        if (isEmergency) R.string.vet_disclaimer_emergency_cd else R.string.vet_disclaimer_info_cd
+    )
+    val bannerText = stringResource(
+        if (isEmergency) R.string.vet_disclaimer_emergency else R.string.vet_disclaimer_standard
+    )
+    val tag = if (isEmergency) "vet_disclaimer_emergency_banner" else "vet_disclaimer_banner"
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(tag),
+        shape = RoundedCornerShape(Spacing.md),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.md)
         ) {
             Icon(
-                imageVector = Icons.Default.MedicalInformation,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                imageVector = iconVector,
+                contentDescription = iconDescription,
+                tint = iconTint,
+                modifier = Modifier.size(Spacing.xl)
             )
-            Spacer(Modifier.width(8.dp))
             Text(
-                text = "طوطی‌یار همراه شماست، اما جایگزین معاینه و تشخیص دامپزشک متخصص پرندگان نیست. هر تغییر مشکوک را با پزشک در میان بگذارید.",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = bannerText,
+                style = AppTextStyles.label,
+                color = contentColor,
+                modifier = Modifier.weight(1f)
             )
         }
     }
+}
+
+// دیالوگ تایید یک‌باره هشدار پزشکی برای کاربران قبلی هنگام ارتقا
+@Composable
+fun ExistingUserDisclaimerDialog(
+    onAccept: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var accepted by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        modifier = modifier.testTag("existing_user_disclaimer_dialog"),
+        title = {
+            Text(
+                text = stringResource(R.string.vet_disclaimer_dialog_title),
+                style = AppTextStyles.heading
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                Text(
+                    text = stringResource(R.string.vet_disclaimer_standard),
+                    style = AppTextStyles.body,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { accepted = !accepted }
+                ) {
+                    Checkbox(
+                        checked = accepted,
+                        onCheckedChange = { accepted = it },
+                        modifier = Modifier.testTag("migration_consent_checkbox")
+                    )
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(
+                        text = stringResource(R.string.vet_disclaimer_consent_checkbox),
+                        style = AppTextStyles.label,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            PrimaryButton(
+                text = stringResource(R.string.vet_disclaimer_dialog_confirm),
+                enabled = accepted,
+                onClick = onAccept,
+                modifier = Modifier.testTag("migration_consent_confirm_btn")
+            )
+        }
+    )
 }
 
 // کارت هشدار بالینی از دیدگاه دامپزشک دلسوز پرندگان

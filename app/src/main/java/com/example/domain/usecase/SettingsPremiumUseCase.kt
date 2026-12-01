@@ -49,7 +49,12 @@ class SettingsPremiumUseCase(
         settingsStore.setDarkMode(mode)
     }
 
+    suspend fun acceptMedicalDisclaimer() {
+        settingsStore.setMedicalDisclaimerAccepted(true)
+    }
+
     suspend fun completeOnboarding() {
+        settingsStore.setMedicalDisclaimerAccepted(true)
         settingsStore.setOnboardingDone(true)
     }
 

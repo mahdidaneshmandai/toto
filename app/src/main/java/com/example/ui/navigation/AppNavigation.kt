@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
@@ -28,6 +27,7 @@ import com.example.R
 import com.example.data.staticdata.SpeciesData
 import com.example.ui.components.BirdSwitcherChip
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ExistingUserDisclaimerDialog
 import com.example.ui.screens.*
 import com.example.ui.viewmodel.AppViewModel
 import com.example.ui.viewmodel.ParrotUiState
@@ -125,6 +125,12 @@ fun ParrotYarAppNavigation(
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
     val showTopBar = currentRoute != Routes.ONBOARDING
 
+    if (state.settings.onboardingDone && !state.settings.medicalDisclaimerAccepted) {
+        ExistingUserDisclaimerDialog(
+            onAccept = { viewModel.settingsActions.acceptMedicalDisclaimer() }
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -187,7 +193,7 @@ fun ParrotYarAppNavigation(
                             selected = selected,
                             onClick = {
                                 navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
+                                    popUpTo(Routes.HOME) {
                                         saveState = true
                                     }
                                     launchSingleTop = true
@@ -639,7 +645,8 @@ fun ParrotYarAppNavigation(
                     onClearDemoData = { viewModel.birdActions.clearDemoData() },
                     onToggleDevPremium = { viewModel.settingsActions.toggleDevPremium() },
                     onOpenReports = { navController.navigate(Routes.reports()) },
-                    onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) }
+                    onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) },
+                    onOpenMedicalSources = { navController.navigate(Routes.SCIENTIFIC_SOURCES) }
                 )
             }
 
@@ -686,7 +693,7 @@ private fun screenTitleFor(route: String?): String = when {
     route == Routes.PREMIUM -> "طوطی‌یار ویژه"
     route == Routes.SETTINGS -> "تنظیمات"
     route == Routes.BATTERY_GUIDE -> "راهنمای تنظیمات باتری"
-    route == Routes.SCIENTIFIC_SOURCES -> "منابع علمی"
+    route == Routes.SCIENTIFIC_SOURCES -> "هشدار پزشکی و منابع"
     route == Routes.MAGAZINE -> "مجله طوطی‌یار"
     else -> "طوطی‌یار"
 }

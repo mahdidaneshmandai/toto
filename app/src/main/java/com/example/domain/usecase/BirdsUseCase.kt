@@ -53,7 +53,10 @@ class BirdsUseCase(
         val firstBirdId = SeedService.loadDemoData(repository)
         settingsStore.setDemoDataLoaded(true)
         settingsStore.setSelectedBirdId(firstBirdId)
-        if (finishOnboarding) settingsStore.setOnboardingDone(true)
+        if (finishOnboarding) {
+            settingsStore.setMedicalDisclaimerAccepted(true)
+            settingsStore.setOnboardingDone(true)
+        }
         val reminders = repository.getAllRemindersOnce()
         reminders.forEach { scheduleAlarmFn(appContext, it, notificationsEnabled) }
         return firstBirdId

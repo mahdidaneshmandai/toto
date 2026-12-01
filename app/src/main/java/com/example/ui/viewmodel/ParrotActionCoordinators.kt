@@ -205,6 +205,10 @@ class SettingsActions(
     private val launchSafe: (String?, suspend () -> Unit) -> Job,
     private val showToast: (String) -> Unit
 ) {
+    fun acceptMedicalDisclaimer() {
+        launchSafe(null) { settingsPremiumUseCase.acceptMedicalDisclaimer() }
+    }
+
     fun completeOnboarding() {
         launchSafe(null) { settingsPremiumUseCase.completeOnboarding() }
     }
