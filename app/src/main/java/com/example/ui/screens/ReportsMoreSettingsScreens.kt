@@ -2,12 +2,9 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Build
 import android.util.Log
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,20 +26,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.example.BuildConfig
 import com.example.R
-import com.example.billing.BillingUiState
 import com.example.data.model.Bird
 import com.example.data.model.DarkModePref
 import com.example.data.staticdata.SpeciesData
 import com.example.domain.service.BackupService
-import com.example.domain.service.PremiumService
 import com.example.domain.service.WeightService
 import com.example.notifications.NotificationService
 import com.example.security.IntegrityReport
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.PremiumGate
 import com.example.ui.components.VetDisclaimerBanner
 import com.example.ui.viewmodel.ParrotUiState
 import com.example.util.JalaliUtils
@@ -52,7 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// صفحه گزارش دامپزشکی A4 (چاپ PDF) و پشتیبان‌گیری/بازیابی JSON (ویژه)
+// صفحه گزارش دامپزشکی A4 (چاپ PDF) و پشتیبان‌گیری/بازیابی ZIP / JSON
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportsScreen(
@@ -62,7 +55,6 @@ fun ReportsScreen(
     onBuildBackupZipBytes: suspend () -> ByteArray,
     onRestoreBackupBytes: (ByteArray) -> Unit,
     onShowMessage: (String) -> Unit,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -139,13 +131,7 @@ fun ReportsScreen(
     ) {
         Text("گزارش دامپزشکی و پشتیبان‌گیری", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-        PremiumGate(
-            isPremium = state.limits.canExportPdf && state.limits.canBackup,
-            featureTitle = "گزارش PDF دامپزشکی و پشتیبان‌گیری JSON",
-            description = "خروجی حرفه‌ای A4 با نمودار وزن، دارو و ویزیت‌ها و همچنین پشتیبان‌گیری کامل اطلاعات در نسخه ویژه فعال است.",
-            onUpgradeClick = onUpgradeClick
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (state.birds.isEmpty() || bird == null) {
                     EmptyStateCard(
                         title = "پرنده‌ای برای گزارش وجود ندارد",
@@ -216,7 +202,6 @@ fun ReportsScreen(
                         Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("بازیابی فایل")
-                    }
                 }
             }
         }
@@ -239,15 +224,13 @@ fun ReportsScreen(
     }
 }
 
-// صفحه «بیشتر»: دسترسی به آموزش، تولیدمثل، گزارش‌ها، نسخه ویژه و تنظیمات
+// صفحه «بیشتر»: دسترسی به آموزش، تولیدمثل، گزارش‌ها و تنظیمات
 @Composable
 fun MoreScreen(
     selectedBirdId: String?,
-    isPremium: Boolean,
     onOpenTraining: (String) -> Unit,
     onOpenBreeding: (String) -> Unit,
     onOpenReports: () -> Unit,
-    onOpenPremium: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -256,33 +239,6 @@ fun MoreScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Card(
-                onClick = onOpenPremium,
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isPremium) MaterialTheme.colorScheme.tertiaryContainer
-                    else MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(18.dp)) {
-                    Icon(Icons.Default.WorkspacePremium, contentDescription = null, modifier = Modifier.size(34.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isPremium) "نسخه ویژه فعال است" else "ارتقا به طوطی‌یار ویژه",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isPremium) "تمام امکانات نامحدود باز هستند" else "پرداخت یک‌باره · بدون اشتراک ماهانه",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                }
-            }
-        }
 
         if (selectedBirdId != null) {
             item {
@@ -330,142 +286,7 @@ private fun MoreRowItem(
     }
 }
 
-private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
-    is ComponentActivity -> this
-    is ContextWrapper -> baseContext.findComponentActivity()
-    else -> null
-}
-
-// صفحه ارتقا به نسخه ویژه (پرداخت یک‌باره کافه‌بازار با Poolakey و بازیابی خرید)
-@Composable
-fun PremiumScreen(
-    isPremium: Boolean,
-    billingState: BillingUiState,
-    onAppear: () -> Unit,
-    onPurchaseClick: (ActivityResultRegistry?) -> Unit,
-    onRestoreClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val activityRegistry = remember(context) { context.findComponentActivity()?.activityResultRegistry }
-    val priceText = billingState.dynamicPriceText ?: PremiumService.PREMIUM_PRICE_TEXT
-
-    LaunchedEffect(Unit) {
-        onAppear()
-    }
-
-    val benefits = listOf(
-        "ثبت نامحدود پروفایل طوطی‌ها",
-        "یادآورهای نامحدود و نوبت‌دهی هوشمند",
-        "دسترسی کامل به تمامی ۱۲ راهنمای جامع گونه‌ها",
-        "باز شدن کامل فهرست ۸۵+ خوراکی مجاز و سمی",
-        "نمودار وزن نامحدود (۱ سال و تمام تاریخچه)",
-        "تولید گزارش PDF آماده چاپ A4 برای دامپزشک",
-        "خروجی و بازیابی کامل فایل پشتیبان",
-        "مدیریت سوابق تولیدمثل و تخم‌گذاری"
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth().padding(22.dp)
-            ) {
-                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
-                Spacer(Modifier.height(8.dp))
-                Text("طوطی‌یار ویژه", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("یک‌بار پرداخت همیشگی از طریق کافه‌بازار، بدون تمدید ماهانه", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = priceText,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                benefits.forEach { b ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(b, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-
-        if (!billingState.statusMessageFa.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = billingState.statusMessageFa,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
-        if (isPremium) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "نسخه ویژه روی این دستگاه فعال است.",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-        } else {
-            Button(
-                onClick = { onPurchaseClick(activityRegistry) },
-                enabled = !billingState.isBusy,
-                modifier = Modifier.fillMaxWidth().height(54.dp).testTag("purchase_premium_btn")
-            ) {
-                if (billingState.isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("در حال اتصال به کافه‌بازار...")
-                } else {
-                    Text("خرید نسخه ویژه ($priceText)")
-                }
-            }
-            OutlinedButton(
-                onClick = onRestoreClick,
-                enabled = !billingState.isBusy,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("restore_purchase_btn")
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("بازیابی خرید قبلی از کافه‌بازار")
-            }
-        }
-    }
-}
-
-// صفحه تنظیمات: حالت تاریک، اعلان‌ها، داده نمونه، حریم خصوصی و قفل‌گشای مخفی ۷ ضربه روی نسخه
+// صفحه تنظیمات: حالت تاریک، اعلان‌ها، داده نمونه، حریم خصوصی و درباره برنامه
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -476,14 +297,12 @@ fun SettingsScreen(
     onShowMessage: (String) -> Unit,
     onLoadDemoData: () -> Unit,
     onClearDemoData: () -> Unit,
-    onToggleDevPremium: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenBatteryGuide: () -> Unit = {},
     onOpenMedicalSources: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var versionTaps by remember { mutableIntStateOf(0) }
     var hasNotifPerm by remember {
         mutableStateOf(NotificationService.hasNotificationPermission(context))
     }
@@ -672,21 +491,12 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (BuildConfig.DEBUG) {
-                                versionTaps += 1
-                                if (versionTaps >= 7) {
-                                    versionTaps = 0
-                                    onToggleDevPremium()
-                                }
-                            }
-                        }
                         .padding(vertical = 6.dp)
                         .testTag("settings_version_row")
                 ) {
                     Text("درباره طوطی‌یار · نسخه ۱٫۰٫۰", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        text = if (state.settings.isPremium) "نسخه ویژه" else "نسخه رایگان",
+                        text = "نسخه کامل",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )

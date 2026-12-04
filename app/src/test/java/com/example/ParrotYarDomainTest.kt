@@ -79,9 +79,7 @@ class ParrotYarDomainTest {
     @Test
     fun staticDatasetsMeetMinimumRequiredCounts() {
         assertTrue(SpeciesData.all.size >= 12)
-        assertTrue(SpeciesData.all.count { it.freeTier } == 5)
         assertTrue(FoodsData.all.size >= 80)
-        assertTrue(FoodsData.all.count { it.freeTier } == 30)
         assertTrue(FirstAidData.cards.size >= 7)
         assertEquals(IllnessUrgency.URGENT, IllnessSignsData.evaluateUrgency(setOf("breathing")))
     }

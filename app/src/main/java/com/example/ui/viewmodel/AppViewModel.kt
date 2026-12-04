@@ -2,16 +2,11 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.util.Log
-import androidx.activity.result.ActivityResultRegistry
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
 import com.example.ParrotYarApp
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
-import com.example.billing.BillingGateway
-import com.example.billing.BillingUiState
-import com.example.billing.PoolakeyBillingGateway
 import com.example.domain.usecase.*
 import com.example.security.IntegrityReport
 import com.example.security.SecurityIntegrityManager
@@ -38,15 +33,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val settingsPremiumUseCase = SettingsPremiumUseCase(app, repository, settingsStore)
     val magazineUseCase = MagazineUseCase(ParrotMagazineService(repository))
 
-    private val billingCoordinator = BillingCoordinator(
-        settingsPremiumUseCase = settingsPremiumUseCase,
-        initialGateway = PoolakeyBillingGateway(app),
-        initialRsaKey = BuildConfig.STORE_RSA_PUBLIC_KEY,
-        scope = viewModelScope
-    )
-
     val uiState: StateFlow<ParrotUiState> = buildParrotUiStateFlow(settingsStore, repository, viewModelScope)
-    val billingState: StateFlow<BillingUiState> = billingCoordinator.billingState
 
     private val _integrityReport = MutableStateFlow(SecurityIntegrityManager.verifyEnvironment(app))
     val integrityReport: StateFlow<IntegrityReport> = _integrityReport.asStateFlow()
@@ -72,18 +59,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _magazineState.value = cachedState
             }
         }
-        launchSafe {
-            billingCoordinator.verifyStartupEntitlement()
-        }
-    }
-
-    internal fun setBillingGatewayForTest(gateway: BillingGateway, rsaPublicKey: String) {
-        billingCoordinator.replaceGatewayForTest(gateway, rsaPublicKey)
-    }
-
-    override fun onCleared() {
-        billingCoordinator.disconnect()
-        super.onCleared()
     }
 
     fun recheckIntegrity() {
@@ -120,21 +95,5 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _magazineState.value = MagazineUiState.Loading
             _magazineState.value = magazineUseCase.refreshDailyMagazine(forceRefresh)
         }
-    }
-
-    fun refreshPremiumCatalog() {
-        launchSafe { billingCoordinator.refreshCatalog() }
-    }
-
-    fun restorePurchases(isUserTriggered: Boolean = true) {
-        launchSafe { billingCoordinator.restorePurchases(isUserTriggered, ::showToast) }
-    }
-
-    fun purchasePremium(registry: ActivityResultRegistry?) {
-        if (registry == null) {
-            showToast("امکان باز کردن صفحه پرداخت در این وضعیت وجود ندارد.")
-            return
-        }
-        launchSafe { billingCoordinator.purchasePremium(registry, ::showToast) }
     }
 }

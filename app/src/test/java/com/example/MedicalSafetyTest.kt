@@ -123,26 +123,18 @@ class MedicalSafetyTest {
                         onOpenHealthHub = {}
                     )
                     7 -> SpeciesListScreen(
-                        isPremium = true,
-                        onSelectSpecies = {},
-                        onUpgradeClick = {}
+                        onSelectSpecies = {}
                     )
                     8 -> SpeciesDetailScreen(
-                        speciesId = "cockatiel",
-                        isPremium = true,
-                        onUpgradeClick = {}
+                        speciesId = "cockatiel"
                     )
-                    9 -> FoodsScreen(
-                        isPremium = true,
-                        onUpgradeClick = {}
-                    )
+                    9 -> FoodsScreen()
                     10 -> HouseholdHazardsScreen()
                     11 -> WeightTabContent(
                         bird = sampleBird,
                         state = sampleState,
                         onSaveWeight = { _, _ -> },
-                        onDeleteWeight = {},
-                        onUpgradeClick = {}
+                        onDeleteWeight = {}
                     )
                     12 -> CareLogTabContent(
                         bird = sampleBird,
@@ -175,8 +167,7 @@ class MedicalSafetyTest {
                         onNavigateToIllness = {},
                         onNavigateToTraining = {},
                         onNavigateToBreeding = {},
-                        onNavigateToReport = {},
-                        onUpgradeClick = {}
+                        onNavigateToReport = {}
                     )
                     else -> ScientificSourcesScreen()
                 }
@@ -233,7 +224,7 @@ class MedicalSafetyTest {
         assertTrue(addBirdClicked)
 
         // ثبت رضایت در DataStore از طریق UseCase
-        val useCase = SettingsPremiumUseCase(app, repository, store, isDebugBuild = false)
+        val useCase = SettingsPremiumUseCase(app, repository, store)
         useCase.acceptMedicalDisclaimer()
         assertTrue(store.settingsFlow.first().medicalDisclaimerAccepted)
     }
@@ -243,7 +234,7 @@ class MedicalSafetyTest {
         val store = SettingsDataStore(app)
         store.setOnboardingDone(true)
         store.setMedicalDisclaimerAccepted(false)
-        val useCase = SettingsPremiumUseCase(app, repository, store, isDebugBuild = false)
+        val useCase = SettingsPremiumUseCase(app, repository, store)
 
         val preMigration = store.settingsFlow.first()
         assertTrue(preMigration.onboardingDone)
@@ -290,7 +281,6 @@ class MedicalSafetyTest {
                     onShowMessage = {},
                     onLoadDemoData = {},
                     onClearDemoData = {},
-                    onToggleDevPremium = {},
                     onOpenReports = {},
                     onOpenBatteryGuide = {},
                     onOpenMedicalSources = { openedSources = true }

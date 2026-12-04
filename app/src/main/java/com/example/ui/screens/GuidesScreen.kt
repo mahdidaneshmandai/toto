@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -26,7 +25,6 @@ import com.example.data.staticdata.FoodsData
 import com.example.data.staticdata.SpeciesData
 import com.example.data.staticdata.ToxicHouseholdData
 import com.example.ui.components.FoodStatusBadge
-import com.example.ui.components.PremiumGate
 import com.example.ui.components.VetDisclaimerBanner
 import com.example.util.PersianDigits
 
@@ -172,13 +170,11 @@ private fun HubNavCard(
     }
 }
 
-// لیست گونه‌های طوطی با جست‌وجو و فیلتر اندازه/سروصدا (۵ گونه اول رایگان)
+// لیست گونه‌های طوطی با جست‌وجو و فیلتر اندازه/سروصدا
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SpeciesListScreen(
-    isPremium: Boolean,
     onSelectSpecies: (String) -> Unit,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
@@ -214,15 +210,14 @@ fun SpeciesListScreen(
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filtered, key = { it.id }) { sp ->
-                val unlocked = isPremium || sp.freeTier
                 Card(
-                    onClick = { if (unlocked) onSelectSpecies(sp.id) else onUpgradeClick() },
+                    onClick = { onSelectSpecies(sp.id) },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(16.dp).alpha(if (unlocked) 1f else 0.65f)
+                        modifier = Modifier.fillMaxWidth().padding(16.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(sp.nameFa, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -237,11 +232,7 @@ fun SpeciesListScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        if (!unlocked) {
-                            Icon(Icons.Default.Lock, contentDescription = "نسخه ویژه", tint = MaterialTheme.colorScheme.secondary)
-                        } else {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
                 }
             }
@@ -253,26 +244,12 @@ fun SpeciesListScreen(
 @Composable
 fun SpeciesDetailScreen(
     speciesId: String,
-    isPremium: Boolean,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sp = SpeciesData.findById(speciesId)
     if (sp == null) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("گونه مورد نظر یافت نشد.")
-        }
-        return
-    }
-
-    if (!isPremium && !sp.freeTier) {
-        Box(modifier = modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-            PremiumGate(
-                isPremium = false,
-                featureTitle = "راهنمای کامل ${sp.nameFa}",
-                description = "۵ گونه پرطرفدار در نسخه رایگان باز هستند. برای دسترسی به تمامی ۱۲ راهنمای گونه‌ها به نسخه ویژه ارتقا دهید.",
-                onUpgradeClick = onUpgradeClick
-            ) {}
         }
         return
     }
@@ -331,12 +308,10 @@ private fun BulletSectionCard(title: String, items: List<String>) {
     }
 }
 
-// صفحه جست‌وجوی ۸۵+ خوراکی مجاز، با احتیاط و سمی (۳۰ مورد اول رایگان، بقیه قابل جست‌وجو با قفل ویژه)
+// صفحه جست‌وجوی ۸۵+ خوراکی مجاز، با احتیاط و سمی
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FoodsScreen(
-    isPremium: Boolean,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
@@ -380,21 +355,15 @@ fun FoodsScreen(
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(filtered, key = { it.id }) { food ->
-                val unlocked = isPremium || food.freeTier
-                FoodRowCard(food = food, unlocked = unlocked, onUpgradeClick = onUpgradeClick)
+                FoodRowCard(food = food)
             }
         }
     }
 }
 
 @Composable
-private fun FoodRowCard(
-    food: Food,
-    unlocked: Boolean,
-    onUpgradeClick: () -> Unit
-) {
+private fun FoodRowCard(food: Food) {
     Card(
-        onClick = { if (!unlocked) onUpgradeClick() },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
@@ -412,34 +381,16 @@ private fun FoodRowCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (unlocked) {
-                    FoodStatusBadge(status = food.status)
-                } else {
-                    AssistChip(
-                        onClick = onUpgradeClick,
-                        label = { Text("نسخه ویژه") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    )
-                }
+                FoodStatusBadge(status = food.status)
             }
-            if (unlocked) {
-                Spacer(Modifier.height(8.dp))
-                Text(food.reason, style = MaterialTheme.typography.bodySmall)
-                if (!food.servingTip.isNullOrBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "نکته: ${food.servingTip}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            } else {
-                Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(food.reason, style = MaterialTheme.typography.bodySmall)
+            if (!food.servingTip.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "توضیحات ایمنی و روش سرو این خوراکی در نسخه ویژه باز می‌شود.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.alpha(0.7f)
+                    text = "نکته: ${food.servingTip}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }

@@ -2,7 +2,22 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
+}
+
+fun resolveReleaseCertSha256(): String {
+  val envFile = rootProject.file(".env")
+  if (envFile.exists()) {
+    val line = envFile.readLines().firstOrNull { it.trim().startsWith("RELEASE_CERT_SHA256=") }
+    if (line != null) {
+      val v = line.substringAfter("=", "").trim().trim('"', '\'')
+      if (v.isNotBlank()) return v
+    }
+  }
+  val fromProp = (project.findProperty("RELEASE_CERT_SHA256") as String?)?.trim()
+  if (!fromProp.isNullOrBlank()) return fromProp
+  val fromEnv = System.getenv("RELEASE_CERT_SHA256")?.trim()
+  if (!fromEnv.isNullOrBlank()) return fromEnv
+  return "TEMP"
 }
 
 ksp {
@@ -17,8 +32,11 @@ android {
     applicationId = (project.findProperty("APP_ID") as String?) ?: "com.aistudio.parrotyar.mkrxqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 1
+    versionCode = (project.findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 2
     versionName = "1.0.0"
+
+    val escapedCertSha256 = resolveReleaseCertSha256().replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "RELEASE_CERT_SHA256", "\"$escapedCertSha256\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -87,13 +105,6 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-}
-
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
@@ -118,7 +129,6 @@ dependencies {
   implementation(libs.androidx.navigation.compose)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
-  implementation(libs.cafebazaar.poolakey)
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   implementation(libs.kotlinx.coroutines.android)
@@ -144,36 +154,4 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
-}
-
-fun resolveStoreRsaKeyForReleaseCheck(): String {
-  val envFile = rootProject.file(".env")
-  if (envFile.exists()) {
-    val line = envFile.readLines().firstOrNull { it.trim().startsWith("STORE_RSA_PUBLIC_KEY=") }
-    if (line != null) {
-      return line.substringAfter("=", "").trim().trim('"', '\'')
-    }
-  }
-  val fromProp = (project.findProperty("STORE_RSA_PUBLIC_KEY") as String?)?.trim()
-  if (!fromProp.isNullOrBlank()) return fromProp
-  return System.getenv("STORE_RSA_PUBLIC_KEY")?.trim().orEmpty()
-}
-
-gradle.taskGraph.whenReady {
-  val ciAppId = (project.findProperty("APP_ID") as String?)?.trim()
-  val isCiRelease = project.hasProperty("APP_ID") && !ciAppId.isNullOrBlank()
-  val hasReleaseTask = allTasks.any { task ->
-    task.project == project &&
-      task.name.contains("Release", ignoreCase = false) &&
-      !task.name.contains("UnitTest", ignoreCase = false)
-  }
-  if (isCiRelease && hasReleaseTask) {
-    val rsaKey = resolveStoreRsaKeyForReleaseCheck()
-    if (rsaKey.isBlank() || rsaKey == "TEMP" || rsaKey == "UNSET" || rsaKey.startsWith("YOUR_")) {
-      throw GradleException(
-        "بیلد Release بدون کلید عمومی واقعی کافه‌بازار (STORE_RSA_PUBLIC_KEY) مجاز نیست. " +
-          "کلید RSA را در فایل .env یا GitHub Secrets تنظیم کنید."
-      )
-    }
-  }
 }

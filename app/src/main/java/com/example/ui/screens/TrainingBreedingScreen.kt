@@ -255,7 +255,7 @@ fun TrainingScreen(
     }
 }
 
-// صفحه ثبت رویدادهای تولیدمثل (مخصوص نسخه ویژه)
+// صفحه ثبت رویدادهای تولیدمثل
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BreedingScreen(
@@ -263,7 +263,6 @@ fun BreedingScreen(
     state: ParrotUiState,
     onSaveEvent: (BreedingEvent) -> Unit,
     onDeleteEvent: (String) -> Unit,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val events = remember(state.breedingEvents, bird.id) {
@@ -271,69 +270,60 @@ fun BreedingScreen(
     }
     var showDialog by remember { mutableStateOf(false) }
 
+    val totalEggs = events.filter { it.type == BreedingEventType.EGG_LAID }.sumOf { it.count ?: 1 }
+    val hatched = events.filter { it.type == BreedingEventType.HATCHED }.sumOf { it.count ?: 1 }
+    val infertile = events.filter { it.type == BreedingEventType.INFERTILE }.sumOf { it.count ?: 1 }
+
     Box(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        PremiumGate(
-            isPremium = state.limits.canBreeding,
-            featureTitle = "ثبت سوابق تولیدمثل و تخم‌گذاری",
-            description = "پیگیری دقیق تاریخ تخم‌گذاری، خروج جوجه و تخم‌های بدون نطفه در نسخه ویژه فعال است.",
-            onUpgradeClick = onUpgradeClick
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val totalEggs = events.filter { it.type == BreedingEventType.EGG_LAID }.sumOf { it.count ?: 1 }
-            val hatched = events.filter { it.type == BreedingEventType.HATCHED }.sumOf { it.count ?: 1 }
-            val infertile = events.filter { it.type == BreedingEventType.INFERTILE }.sumOf { it.count ?: 1 }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    BreedingStat("کل تخم‌ها", totalEggs, Modifier.weight(1f))
+                    BreedingStat("جوجه شده", hatched, Modifier.weight(1f))
+                    BreedingStat("بدون نطفه", infertile, Modifier.weight(1f))
+                }
+            }
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            BreedingStat("کل تخم‌ها", totalEggs, Modifier.weight(1f))
-                            BreedingStat("جوجه شده", hatched, Modifier.weight(1f))
-                            BreedingStat("بدون نطفه", infertile, Modifier.weight(1f))
-                        }
-                    }
-
-                    if (events.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                title = "رویدادی ثبت نشده است",
-                                subtitle = "تاریخ تخم‌گذاری یا هچ جوجه‌ها را برای پیگیری دقیق ثبت کنید.",
-                                actionLabel = "ثبت رویداد",
-                                onAction = { showDialog = true }
-                            )
-                        }
-                    } else {
-                        items(events, key = { it.id }) { ev ->
-                            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = ev.type.labelFa + (ev.count?.let { " (${PersianDigits.toFa(it)} عدد)" } ?: ""),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(JalaliUtils.formatJalali(ev.date, "long"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                        if (!ev.note.isNullOrBlank()) Text(ev.note, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    IconButton(onClick = { onDeleteEvent(ev.id) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف رویداد", tint = MaterialTheme.colorScheme.error)
-                                    }
-                                }
+            if (events.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        title = "رویدادی ثبت نشده است",
+                        subtitle = "تاریخ تخم‌گذاری یا هچ جوجه‌ها را برای پیگیری دقیق ثبت کنید.",
+                        actionLabel = "ثبت رویداد",
+                        onAction = { showDialog = true }
+                    )
+                }
+            } else {
+                items(events, key = { it.id }) { ev ->
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ev.type.labelFa + (ev.count?.let { " (${PersianDigits.toFa(it)} عدد)" } ?: ""),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(JalaliUtils.formatJalali(ev.date, "long"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                if (!ev.note.isNullOrBlank()) Text(ev.note, style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { onDeleteEvent(ev.id) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "حذف رویداد", tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
                 }
-
-                FloatingActionButton(
-                    onClick = { showDialog = true },
-                    modifier = Modifier.align(Alignment.BottomEnd)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "افزودن رویداد تولیدمثل")
-                }
             }
+        }
+
+        FloatingActionButton(
+            onClick = { showDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "افزودن رویداد تولیدمثل")
         }
     }
 

@@ -44,7 +44,6 @@ fun RemindersScreen(
     onEditReminder: (String) -> Unit,
     onToggleActive: (Reminder) -> Unit,
     onDeleteReminder: (String) -> Unit,
-    onUpgradeClick: () -> Unit,
     onEnableNotifications: () -> Unit = {},
     onOpenBatteryGuide: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -76,7 +75,6 @@ fun RemindersScreen(
     val banners = remember(systemStatus) {
         NotificationService.evaluateReminderBanners(systemStatus)
     }
-    var showLimitDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -352,14 +350,7 @@ fun RemindersScreen(
         }
 
         FloatingActionButton(
-            onClick = {
-                val activeCount = state.reminders.count { it.active }
-                if (activeCount >= state.limits.maxActiveReminders) {
-                    showLimitDialog = true
-                } else {
-                    onAddReminder()
-                }
-            },
+            onClick = onAddReminder,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
@@ -367,23 +358,6 @@ fun RemindersScreen(
         ) {
             Icon(Icons.Default.Add, contentDescription = "افزودن یادآور")
         }
-    }
-
-    if (showLimitDialog) {
-        AlertDialog(
-            onDismissRequest = { showLimitDialog = false },
-            title = { Text("محدودیت نسخه رایگان") },
-            text = { Text("در نسخه رایگان حداکثر ۳ یادآور فعال مجاز است. برای یادآورهای نامحدود نسخه ویژه را تهیه کنید.") },
-            confirmButton = {
-                Button(onClick = {
-                    showLimitDialog = false
-                    onUpgradeClick()
-                }) { Text("ارتقا به ویژه") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLimitDialog = false }) { Text("بستن") }
-            }
-        )
     }
 }
 

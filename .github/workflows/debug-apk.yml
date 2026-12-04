@@ -16,7 +16,7 @@ jobs:
       - name: debug keystore and env
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          printf 'STORE_RSA_PUBLIC_KEY=TEMP\nRELEASE_CERT_SHA256=TEMP\n' > .env
+          printf 'RELEASE_CERT_SHA256=TEMP\n' > .env
       - name: build
         run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

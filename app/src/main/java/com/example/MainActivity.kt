@@ -21,7 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.security.IntegrityReport
 import com.example.security.IntegrityStatus
-import com.example.security.StoreLicenseVerifier
+import com.example.security.SecurityIntegrityManager
 import com.example.ui.navigation.ParrotYarAppNavigation
 import com.example.ui.theme.ParrotYarTheme
 import com.example.ui.viewmodel.AppViewModel
@@ -115,14 +115,14 @@ private fun StoreIntegrityGateScreen(
             )
             Spacer(Modifier.height(22.dp))
             Button(
-                onClick = { StoreLicenseVerifier.openOfficialStore(context, preferMyket = false) },
+                onClick = { SecurityIntegrityManager.openOfficialStore(context, preferMyket = false) },
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
                 Text("دریافت از کافه‌بازار")
             }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
-                onClick = { StoreLicenseVerifier.openOfficialStore(context, preferMyket = true) },
+                onClick = { SecurityIntegrityManager.openOfficialStore(context, preferMyket = true) },
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
                 Text("دریافت از مایکت")

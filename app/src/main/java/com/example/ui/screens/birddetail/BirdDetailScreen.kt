@@ -70,7 +70,6 @@ fun BirdDetailScreen(
     onNavigateToTraining: (String) -> Unit,
     onNavigateToBreeding: (String) -> Unit,
     onNavigateToReport: (String) -> Unit,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
     onRetry: () -> Unit = {}
@@ -174,8 +173,7 @@ fun BirdDetailScreen(
                             bird = bird,
                             state = state,
                             onSaveWeight = onSaveWeight,
-                            onDeleteWeight = onDeleteWeight,
-                            onUpgradeClick = onUpgradeClick
+                            onDeleteWeight = onDeleteWeight
                         )
                         2 -> CareLogTabContent(
                             bird = bird,
@@ -206,8 +204,7 @@ fun BirdDetailScreen(
                             bird = bird,
                             state = state,
                             onSaveEvent = onSaveBreedingEvent,
-                            onDeleteEvent = onDeleteBreedingEvent,
-                            onUpgradeClick = onUpgradeClick
+                            onDeleteEvent = onDeleteBreedingEvent
                         )
                     }
                 }
@@ -266,8 +263,7 @@ private fun BirdDetailPreviewContent() {
         onNavigateToIllness = {},
         onNavigateToTraining = {},
         onNavigateToBreeding = {},
-        onNavigateToReport = {},
-        onUpgradeClick = {}
+        onNavigateToReport = {}
     )
 }
 

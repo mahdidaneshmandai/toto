@@ -223,15 +223,6 @@ class SettingsActions(
         }
     }
 
-    fun toggleDevPremium() {
-        launchSafe(null) {
-            val next = settingsPremiumUseCase.toggleDevPremium(stateProvider().settings.isPremium)
-            if (next != null) {
-                showToast(if (next) "حالت ویژه آزمایشی فعال شد!" else "حالت رایگان فعال شد.")
-            }
-        }
-    }
-
     suspend fun buildBackupZipBytes(): ByteArray = settingsPremiumUseCase.exportZipBytes()
 
     fun restoreFromBackupBytes(bytes: ByteArray, onSuccess: () -> Unit = {}) {

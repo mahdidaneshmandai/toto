@@ -1,7 +1,6 @@
 package com.example
 
 import android.content.Context
-import android.util.Base64
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -15,9 +14,7 @@ import com.example.domain.service.ReportService
 import com.example.domain.service.SeedService
 import com.example.security.InputSanitizer
 import com.example.security.IntegrityStatus
-import com.example.security.SecureVault
 import com.example.security.SecurityIntegrityManager
-import com.example.security.StoreLicenseVerifier
 import com.example.util.JalaliUtils
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -27,8 +24,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.security.KeyPairGenerator
-import java.security.Signature
 
 // ایجنت دیباگر و تست جامع رگرسیون: دیتابیس Room، مهاجرت، پشتیبان‌گیری، گزارش دامپزشک و لایه‌های امنیتی
 @RunWith(RobolectricTestRunner::class)
@@ -273,7 +268,7 @@ class ParrotYarDebugAgentTest {
         // نصب از کافه‌بازار با گواهی منطبق و محیط پاک -> مجاز
         val bazaarClean = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.BAZAAR_PACKAGE,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -288,7 +283,7 @@ class ParrotYarDebugAgentTest {
         // نصب از مایکت -> مجاز
         val myketClean = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.MYKET_PACKAGE,
+            installerPackage = SecurityIntegrityManager.MYKET_PACKAGE,
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -317,7 +312,7 @@ class ParrotYarDebugAgentTest {
         // امضای دستکاری‌شده (Re-sign APK) -> مسدود
         val reSigned = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.BAZAAR_PACKAGE,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
             certSha256 = "000011112222",
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -332,7 +327,7 @@ class ParrotYarDebugAgentTest {
         // وجود ابزار کرک / Frida / Xposed / روت -> مسدود
         val hooked = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.BAZAAR_PACKAGE,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -347,7 +342,7 @@ class ParrotYarDebugAgentTest {
         // مقدار TEMP برای گواهی پیکربندی‌نشده نباید باعث قفل نسخه انتشار شود
         val tempCertReport = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.BAZAAR_PACKAGE,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
             certSha256 = "DEADCAFE",
             expectedReleaseCertSha256 = "TEMP",
             debuggableFlag = false,
@@ -361,7 +356,7 @@ class ParrotYarDebugAgentTest {
         // اگر سیستم‌عامل نتوانست اثرانگشت گواهی را بخواند (null)، نباید خریدار واقعی مسدود شود
         val nullCertReport = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = StoreLicenseVerifier.PLAY_PACKAGE,
+            installerPackage = SecurityIntegrityManager.PLAY_PACKAGE,
             certSha256 = null,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -386,42 +381,6 @@ class ParrotYarDebugAgentTest {
             assertFalse("FirstAidData should not contain $term", allFirstAidText.contains(term))
         }
         assertFalse(allHazardsText.contains("برنجی"))
-    }
-
-    @Test
-    fun storeLicenseVerifierVerifiesRsaSignatureAndRejectsTampering() {
-        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
-        val kp = kpg.generateKeyPair()
-        val pubBase64 = Base64.encodeToString(kp.public.encoded, Base64.NO_WRAP)
-
-        val receiptJson = """{"orderId":"GPA.1234","packageName":"com.aistudio.parrotyar.mkrxqp","productId":"parrotyar_premium_lifetime","purchaseState":0}"""
-        val signer = Signature.getInstance("SHA1withRSA").apply {
-            initSign(kp.private)
-            update(receiptJson.toByteArray(Charsets.UTF_8))
-        }
-        val sigBase64 = Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
-
-        assertTrue(StoreLicenseVerifier.verifyRsaPurchaseSignature(receiptJson, sigBase64, pubBase64))
-        assertFalse(StoreLicenseVerifier.verifyRsaPurchaseSignature(receiptJson.replace("0", "1"), sigBase64, pubBase64))
-        assertFalse(StoreLicenseVerifier.verifyRsaPurchaseSignature(receiptJson, "ZmFrZXNpZw==", pubBase64))
-        assertFalse(StoreLicenseVerifier.verifyRsaPurchaseSignature(receiptJson, sigBase64, ""))
-    }
-
-    @Test
-    fun secureVaultSealsEntitlementAndDetectsTampering() {
-        SecureVault.sealPremiumEntitlement(context, isPremium = false)
-        assertFalse(SecureVault.verifyPremiumEntitlement(context))
-
-        SecureVault.sealPremiumEntitlement(context, isPremium = true, storeId = "bazaar", purchaseToken = "tok-999")
-        assertTrue(SecureVault.verifyPremiumEntitlement(context))
-
-        // شبیه‌سازی دستکاری فایل SharedPreferences توسط ابزار هک
-        val prefs = context.getSharedPreferences("parrotyar_secure_vault", Context.MODE_PRIVATE)
-        prefs.edit().putString("entitlement_hmac", "tampered_hmac_value").commit()
-        assertFalse(SecureVault.verifyPremiumEntitlement(context))
-
-        SecureVault.sealPremiumEntitlement(context, isPremium = false)
-        assertFalse(SecureVault.verifyPremiumEntitlement(context))
     }
 
     @Test

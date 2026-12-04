@@ -1,37 +1,26 @@
 package com.example
 
 import android.app.Application
-import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
-import android.util.Base64
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.core.app.ActivityOptionsCompat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.MagazineHttpResponse
 import com.example.ai.MagazineUiState
 import com.example.ai.ParrotMagazineService
-import com.example.billing.*
 import com.example.data.db.ParrotDatabase
 import com.example.data.db.ParrotRepository
 import com.example.data.db.SettingsDataStore
 import com.example.data.model.*
 import com.example.domain.service.OccurrenceState
-import com.example.domain.service.PremiumService
 import com.example.domain.service.TodayOccurrence
 import com.example.domain.usecase.*
-import com.example.security.SecureVault
-import com.example.security.StoreLicenseVerifier
 import com.example.ui.viewmodel.AppViewModel
 import com.example.ui.viewmodel.UiError
 import com.example.util.JalaliUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -45,9 +34,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.security.KeyPair
-import java.security.KeyPairGenerator
-import java.security.Signature
 import java.util.zip.ZipException
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,8 +44,6 @@ class UseCasesHardeningTest {
     private lateinit var app: Application
     private lateinit var db: ParrotDatabase
     private lateinit var repository: ParrotRepository
-    private lateinit var keyPair: KeyPair
-    private lateinit var pubKeyBase64: String
     private var fakeClockMs: Long = 1_700_000_000_000L
     private val testDispatcher = UnconfinedTestDispatcher()
 
@@ -72,52 +56,12 @@ class UseCasesHardeningTest {
             .build()
         repository = ParrotRepository(db.parrotDao())
         fakeClockMs = 1_700_000_000_000L
-        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
-        keyPair = kpg.generateKeyPair()
-        pubKeyBase64 = Base64.encodeToString(keyPair.public.encoded, Base64.NO_WRAP)
     }
 
     @After
     fun tearDown() {
-        SecureVault.sealPremiumEntitlement(app, isPremium = false)
         db.close()
         Dispatchers.resetMain()
-    }
-
-    private fun signJson(json: String): String {
-        val signer = Signature.getInstance("SHA1withRSA").apply {
-            initSign(keyPair.private)
-            update(json.toByteArray(Charsets.UTF_8))
-        }
-        return Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
-    }
-
-    private fun signedPurchaseRecord(token: String = "tok-valid"): StorePurchaseRecord {
-        val json = """{"orderId":"ord-1","productId":"premium_full","purchaseToken":"$token","purchaseState":0}"""
-        return StorePurchaseRecord(
-            storeId = StoreLicenseVerifier.BAZAAR_PACKAGE,
-            productId = PremiumService.PREMIUM_SKU,
-            orderId = "ord-1",
-            purchaseToken = token,
-            signedDataJson = json,
-            dataSignature = signJson(json),
-            isPurchased = true
-        )
-    }
-
-    private fun createGateway(queryResult: () -> BillingQueryResult): BillingGateway {
-        return object : BillingGateway {
-            override val billingState: StateFlow<BillingUiState> = MutableStateFlow(BillingUiState())
-            override suspend fun ensureConnected(): Boolean = true
-            override suspend fun fetchProductDetails(sku: String): BillingSkuInfo? = null
-            override suspend fun queryOwnedPurchases(): BillingQueryResult = queryResult()
-            override suspend fun purchaseProduct(
-                registry: ActivityResultRegistry,
-                sku: String,
-                payload: String
-            ): BillingPurchaseResult = BillingPurchaseResult.Cancelled
-            override fun disconnect() = Unit
-        }
     }
 
     @Test
@@ -165,93 +109,9 @@ class UseCasesHardeningTest {
         collectJob.cancel()
     }
 
-    private fun newPremiumUseCase(store: SettingsDataStore): SettingsPremiumUseCase {
-        return SettingsPremiumUseCase(
-            appContext = app,
-            repository = repository,
-            settingsStore = store,
-            nowMs = { fakeClockMs },
-            isDebugBuild = false
-        )
-    }
-
-    @Test
-    fun startupVerificationUnlocksWhenPurchaseIsValid() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = newPremiumUseCase(store)
-        val validGateway = createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) }
-
-        val outcome = useCase.verifyStartupEntitlement(validGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.VERIFIED_ONLINE, outcome)
-        assertTrue(store.settingsFlow.first().isPremium)
-        assertEquals(fakeClockMs, SecureVault.getPremiumVerifiedAtMs(app))
-    }
-
-    @Test
-    fun startupVerificationClearsPremiumWhenPurchaseIsRevoked() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = newPremiumUseCase(store)
-        useCase.verifyStartupEntitlement(
-            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
-            pubKeyBase64
-        )
-        assertTrue(store.settingsFlow.first().isPremium)
-
-        val revokedGateway = createGateway { BillingQueryResult.Success(emptyList()) }
-        val revokedOutcome = useCase.verifyStartupEntitlement(revokedGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.CLEARED_REVOKED, revokedOutcome)
-        assertFalse(store.settingsFlow.first().isPremium)
-    }
-
-    @Test
-    fun startupVerificationKeepsPremiumOfflineWithinGracePeriod() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = newPremiumUseCase(store)
-        useCase.verifyStartupEntitlement(
-            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
-            pubKeyBase64
-        )
-
-        fakeClockMs += 6L * 24 * 60 * 60 * 1000L
-        val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
-        val withinGraceOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.OFFLINE_WITHIN_GRACE, withinGraceOutcome)
-        assertTrue(store.settingsFlow.first().isPremium)
-    }
-
-    @Test
-    fun startupVerificationClearsPremiumOfflinePastGracePeriod() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = newPremiumUseCase(store)
-        useCase.verifyStartupEntitlement(
-            createGateway { BillingQueryResult.Success(listOf(signedPurchaseRecord())) },
-            pubKeyBase64
-        )
-
-        fakeClockMs += (7L * 24 * 60 * 60 * 1000L) + 60_000L
-        val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
-        val expiredOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.CLEARED_GRACE_EXPIRED, expiredOutcome)
-        assertFalse(store.settingsFlow.first().isPremium)
-    }
-
-    @Test
-    fun startupVerificationRejectsTamperedDataStoreWithoutVaultSeal() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
-        val useCase = newPremiumUseCase(store)
-
-        store.writeRawPremiumFlagForTest(true)
-        assertFalse(store.settingsFlow.first().isPremium)
-
-        val offlineGateway = createGateway { BillingQueryResult.Error("آفلاین") }
-        val tamperOutcome = useCase.verifyStartupEntitlement(offlineGateway, pubKeyBase64)
-        assertEquals(StartupVerificationOutcome.CLEARED_INVALID_OR_TAMPERED, tamperOutcome)
-        assertFalse(store.settingsFlow.first().isPremium)
-    }
-
     @Test
     fun allFocusedUseCasesWorkIndependently() = runTest {
-        val store = SettingsDataStore(app, nowMs = { fakeClockMs })
+        val store = SettingsDataStore(app)
         val scheduled = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
 

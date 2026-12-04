@@ -139,9 +139,6 @@
     <string name="birds_weight_none">—</string>
     <string name="birds_next_reminder">یادآور بعدی: %1$s (%2$s)</string>
     <string name="birds_view_details_cd">مشاهده جزئیات %1$s</string>
-    <string name="birds_premium_dialog_title">محدودیت نسخه رایگان</string>
-    <string name="birds_premium_dialog_message">در نسخه رایگان امکان ثبت حداکثر ۱ پرنده وجود دارد. با ارتقا به نسخه ویژه می‌توانید نامحدود پرنده اضافه کنید.</string>
-    <string name="birds_premium_dialog_upgrade">مشاهده نسخه ویژه</string>
     <string name="birds_close">بستن</string>
     <string name="birds_load_error_default">امکان بارگذاری فهرست پرنده‌ها وجود ندارد. لطفاً دوباره تلاش کنید.</string>
 

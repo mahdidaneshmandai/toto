@@ -58,7 +58,6 @@ object Routes {
     const val BREEDING = "breeding/{birdId}"
     const val REPORTS = "reports?birdId={birdId}"
     const val MORE = "more"
-    const val PREMIUM = "premium"
     const val SETTINGS = "settings"
     const val BATTERY_GUIDE = "settings/battery_guide"
     const val SCIENTIFIC_SOURCES = "guides/sources"
@@ -170,13 +169,7 @@ fun ParrotYarAppNavigation(
                                 birds = state.birds,
                                 selectedBird = state.selectedBird,
                                 onSelectBird = { viewModel.birdActions.selectBird(it) },
-                                onAddBird = {
-                                    if (state.birds.size >= state.limits.maxBirds) {
-                                        navController.navigate(Routes.PREMIUM)
-                                    } else {
-                                        navController.navigate(Routes.BIRD_NEW)
-                                    }
-                                },
+                                onAddBird = { navController.navigate(Routes.BIRD_NEW) },
                                 modifier = Modifier.padding(end = 8.dp)
                             )
                         }
@@ -271,8 +264,7 @@ fun ParrotYarAppNavigation(
                 BirdsListScreen(
                     state = state,
                     onBirdClick = { id -> navController.navigate(Routes.birdDetail(id)) },
-                    onAddBirdClick = { navController.navigate(Routes.BIRD_NEW) },
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
+                    onAddBirdClick = { navController.navigate(Routes.BIRD_NEW) }
                 )
             }
 
@@ -338,8 +330,7 @@ fun ParrotYarAppNavigation(
                     onNavigateToIllness = { navController.navigate(Routes.ILLNESS) },
                     onNavigateToTraining = { id -> navController.navigate(Routes.training(id)) },
                     onNavigateToBreeding = { id -> navController.navigate(Routes.breeding(id)) },
-                    onNavigateToReport = { id -> navController.navigate(Routes.reports(id)) },
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
+                    onNavigateToReport = { id -> navController.navigate(Routes.reports(id)) }
                 )
             }
 
@@ -378,7 +369,6 @@ fun ParrotYarAppNavigation(
                     onEditReminder = { id -> navController.navigate(Routes.reminderEdit(id)) },
                     onToggleActive = { viewModel.reminderActions.toggleReminderActive(it) },
                     onDeleteReminder = { viewModel.reminderActions.deleteReminder(it) },
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) },
                     onEnableNotifications = { viewModel.settingsActions.setNotificationsEnabled(true) },
                     onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) }
                 )
@@ -459,9 +449,7 @@ fun ParrotYarAppNavigation(
 
             composable(Routes.SPECIES_LIST) {
                 SpeciesListScreen(
-                    isPremium = state.settings.isPremium,
-                    onSelectSpecies = { id -> navController.navigate(Routes.speciesDetail(id)) },
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
+                    onSelectSpecies = { id -> navController.navigate(Routes.speciesDetail(id)) }
                 )
             }
 
@@ -470,18 +458,11 @@ fun ParrotYarAppNavigation(
                 arguments = listOf(navArgument("speciesId") { type = NavType.StringType })
             ) { entry ->
                 val spId = entry.arguments?.getString("speciesId") ?: ""
-                SpeciesDetailScreen(
-                    speciesId = spId,
-                    isPremium = state.settings.isPremium,
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
-                )
+                SpeciesDetailScreen(speciesId = spId)
             }
 
             composable(Routes.FOODS) {
-                FoodsScreen(
-                    isPremium = state.settings.isPremium,
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
-                )
+                FoodsScreen()
             }
 
             composable(Routes.HAZARDS) {
@@ -584,8 +565,7 @@ fun ParrotYarAppNavigation(
                         bird = bird,
                         state = state,
                         onSaveEvent = { viewModel.careActions.saveBreedingEvent(it) },
-                        onDeleteEvent = { viewModel.careActions.deleteBreedingEvent(it) },
-                        onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
+                        onDeleteEvent = { viewModel.careActions.deleteBreedingEvent(it) }
                     )
                 } else {
                     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -605,31 +585,17 @@ fun ParrotYarAppNavigation(
                     onPrintBirdReport = { ctx, bird -> viewModel.settingsActions.printBirdReport(ctx, bird) },
                     onBuildBackupZipBytes = { viewModel.settingsActions.buildBackupZipBytes() },
                     onRestoreBackupBytes = { bytes -> viewModel.settingsActions.restoreFromBackupBytes(bytes) },
-                    onShowMessage = { viewModel.showToast(it) },
-                    onUpgradeClick = { navController.navigate(Routes.PREMIUM) }
+                    onShowMessage = { viewModel.showToast(it) }
                 )
             }
 
             composable(Routes.MORE) {
                 MoreScreen(
                     selectedBirdId = state.selectedBird?.id,
-                    isPremium = state.settings.isPremium,
                     onOpenTraining = { id -> navController.navigate(Routes.training(id)) },
                     onOpenBreeding = { id -> navController.navigate(Routes.breeding(id)) },
                     onOpenReports = { navController.navigate(Routes.reports()) },
-                    onOpenPremium = { navController.navigate(Routes.PREMIUM) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) }
-                )
-            }
-
-            composable(Routes.PREMIUM) {
-                val billingState by viewModel.billingState.collectAsStateWithLifecycle()
-                PremiumScreen(
-                    isPremium = state.settings.isPremium,
-                    billingState = billingState,
-                    onAppear = { viewModel.refreshPremiumCatalog() },
-                    onPurchaseClick = { registry -> viewModel.purchasePremium(registry) },
-                    onRestoreClick = { viewModel.restorePurchases(isUserTriggered = true) }
                 )
             }
 
@@ -643,7 +609,6 @@ fun ParrotYarAppNavigation(
                     onShowMessage = { viewModel.showToast(it) },
                     onLoadDemoData = { viewModel.birdActions.loadDemoData(finishOnboarding = false) },
                     onClearDemoData = { viewModel.birdActions.clearDemoData() },
-                    onToggleDevPremium = { viewModel.settingsActions.toggleDevPremium() },
                     onOpenReports = { navController.navigate(Routes.reports()) },
                     onOpenBatteryGuide = { navController.navigate(Routes.BATTERY_GUIDE) },
                     onOpenMedicalSources = { navController.navigate(Routes.SCIENTIFIC_SOURCES) }
@@ -690,7 +655,6 @@ private fun screenTitleFor(route: String?): String = when {
     route?.startsWith("breeding") == true -> "تولیدمثل"
     route?.startsWith("reports") == true -> "گزارش و پشتیبان"
     route == Routes.MORE -> "بیشتر"
-    route == Routes.PREMIUM -> "طوطی‌یار ویژه"
     route == Routes.SETTINGS -> "تنظیمات"
     route == Routes.BATTERY_GUIDE -> "راهنمای تنظیمات باتری"
     route == Routes.SCIENTIFIC_SOURCES -> "هشدار پزشکی و منابع"

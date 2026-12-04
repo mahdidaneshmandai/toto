@@ -32,18 +32,14 @@ data class WeightStats(
 // سرویس منطق تجاری پایش وزن و تشخیص کاهش وزن ناگهانی
 object WeightService {
 
-    // فیلتر کردن داده‌های وزن بر اساس بازه انتخابی و اشتراک رایگان (۹۰ روز در نسخه رایگان)
+    // فیلتر کردن داده‌های وزن بر اساس بازه انتخابی
     fun filterEntries(
         entries: List<WeightEntry>,
-        range: WeightRange,
-        isPremium: Boolean
+        range: WeightRange
     ): List<WeightEntry> {
         val sorted = entries.sortedBy { it.date }
-        val today = JalaliUtils.todayISO()
-        val maxFreeDays = if (isPremium) null else 90
-        val effectiveDays = listOfNotNull(range.days, maxFreeDays).minOrNull()
-        if (effectiveDays == null) return sorted
-        val cutoff = JalaliUtils.addDaysISO(today, -effectiveDays)
+        val days = range.days ?: return sorted
+        val cutoff = JalaliUtils.addDaysISO(JalaliUtils.todayISO(), -days)
         return sorted.filter { it.date >= cutoff }
     }
 

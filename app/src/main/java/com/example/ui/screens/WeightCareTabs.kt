@@ -35,15 +35,14 @@ fun WeightTabContent(
     bird: Bird,
     state: ParrotUiState,
     onSaveWeight: (WeightEntry, String?) -> Unit,
-    onDeleteWeight: (String) -> Unit,
-    onUpgradeClick: () -> Unit
+    onDeleteWeight: (String) -> Unit
 ) {
     val allBirdWeights = remember(state.weights, bird.id) {
         state.weights.filter { it.birdId == bird.id }.sortedByDescending { it.date }
     }
     var selectedRange by remember { mutableStateOf(WeightRange.DAYS_90) }
-    val filteredWeights = remember(allBirdWeights, selectedRange, state.settings.isPremium) {
-        WeightService.filterEntries(allBirdWeights, selectedRange, state.settings.isPremium)
+    val filteredWeights = remember(allBirdWeights, selectedRange) {
+        WeightService.filterEntries(allBirdWeights, selectedRange)
     }
     val stats = remember(allBirdWeights) { WeightService.computeStats(allBirdWeights) }
     val species = remember(bird.speciesId) { SpeciesData.findById(bird.speciesId) }
@@ -117,15 +116,10 @@ fun WeightTabContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         WeightRange.entries.forEach { r ->
-                            val locked = !state.settings.isPremium && (r == WeightRange.YEAR_1 || r == WeightRange.ALL)
                             FilterChip(
                                 selected = selectedRange == r,
-                                onClick = {
-                                    if (locked) onUpgradeClick() else selectedRange = r
-                                },
-                                label = {
-                                    Text(if (locked) "${r.labelFa} 🔒" else r.labelFa)
-                                }
+                                onClick = { selectedRange = r },
+                                label = { Text(r.labelFa) }
                             )
                         }
                     }

@@ -1,8 +1,10 @@
 package com.example.security
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Debug
 import com.example.BuildConfig
@@ -29,10 +31,14 @@ data class IntegrityReport(
 // لایه محافظت ضدکرک، ضددستکاری، بررسی منبع نصب (کافه‌بازار / مایکت) و تشخیص ابزارهای هک
 object SecurityIntegrityManager {
 
+    const val BAZAAR_PACKAGE = "com.farsitel.bazaar"
+    const val MYKET_PACKAGE = "ir.mservices.market"
+    const val PLAY_PACKAGE = "com.android.vending"
+
     private val APPROVED_INSTALLERS = mapOf(
-        StoreLicenseVerifier.BAZAAR_PACKAGE to "کافه‌بازار",
-        StoreLicenseVerifier.MYKET_PACKAGE to "مایکت",
-        StoreLicenseVerifier.PLAY_PACKAGE to "گوگل‌پلی"
+        BAZAAR_PACKAGE to "کافه‌بازار",
+        MYKET_PACKAGE to "مایکت",
+        PLAY_PACKAGE to "گوگل‌پلی"
     )
 
     private val KNOWN_TAMPER_PACKAGES = listOf(
@@ -209,5 +215,32 @@ object SecurityIntegrityManager {
                 }
             }
         }.getOrDefault(false)
+    }
+
+    // باز کردن صفحه رسمی برنامه در کافه‌بازار یا مایکت برای دریافت نسخه رسمی
+    fun openOfficialStore(context: Context, preferMyket: Boolean = false): Boolean {
+        val pkg = context.packageName
+        val uriCandidates = if (preferMyket) {
+            listOf(
+                "myket://details?id=$pkg",
+                "https://myket.ir/app/$pkg"
+            )
+        } else {
+            listOf(
+                "bazaar://details?id=$pkg",
+                "https://cafebazaar.ir/app/$pkg"
+            )
+        }
+        for (raw in uriCandidates) {
+            val launched = runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
     }
 }

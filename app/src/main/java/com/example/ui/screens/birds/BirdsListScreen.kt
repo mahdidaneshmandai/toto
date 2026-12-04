@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Pets
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,12 +49,10 @@ import com.example.domain.service.OccurrenceState
 import com.example.domain.service.ReminderService
 import com.example.domain.service.WeightService
 import com.example.ui.components.AppCard
-import com.example.ui.components.AppTextButton
 import com.example.ui.components.BirdAvatar
 import com.example.ui.components.EmptyState
 import com.example.ui.components.ErrorState
 import com.example.ui.components.LoadingSkeletonList
-import com.example.ui.components.PrimaryButton
 import com.example.ui.components.ScreenScaffold
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.AppTextStyles
@@ -71,23 +68,13 @@ fun BirdsListScreen(
     state: ParrotUiState,
     onBirdClick: (String) -> Unit,
     onAddBirdClick: () -> Unit,
-    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
     onRetry: () -> Unit = {}
 ) {
-    var showPremiumDialog by remember { mutableStateOf(false) }
     var todayISO by remember { mutableStateOf(JalaliUtils.todayISO()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         todayISO = JalaliUtils.todayISO()
-    }
-
-    val handleAddClick = {
-        if (state.birds.size >= state.limits.maxBirds) {
-            showPremiumDialog = true
-        } else {
-            onAddBirdClick()
-        }
     }
 
     ScreenScaffold(
@@ -95,7 +82,7 @@ fun BirdsListScreen(
         floatingActionButton = {
             if (!state.isLoading && errorMessage == null && state.birds.isNotEmpty()) {
                 FloatingActionButton(
-                    onClick = handleAddClick,
+                    onClick = onAddBirdClick,
                     elevation = FloatingActionButtonDefaults.elevation(
                         defaultElevation = Spacing.xs / 4,
                         pressedElevation = Spacing.xs / 4,
@@ -154,7 +141,7 @@ fun BirdsListScreen(
                         message = stringResource(R.string.birds_empty_message),
                         icon = Icons.Outlined.Pets,
                         actionLabel = stringResource(R.string.birds_add_action),
-                        onAction = handleAddClick,
+                        onAction = onAddBirdClick,
                         modifier = Modifier.testTag("birds_empty_state")
                     )
                 }
@@ -193,39 +180,6 @@ fun BirdsListScreen(
                 }
             }
         }
-    }
-
-    if (showPremiumDialog) {
-        AlertDialog(
-            onDismissRequest = { showPremiumDialog = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.birds_premium_dialog_title),
-                    style = AppTextStyles.heading
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.birds_premium_dialog_message),
-                    style = AppTextStyles.body
-                )
-            },
-            confirmButton = {
-                PrimaryButton(
-                    text = stringResource(R.string.birds_premium_dialog_upgrade),
-                    onClick = {
-                        showPremiumDialog = false
-                        onUpgradeClick()
-                    }
-                )
-            },
-            dismissButton = {
-                AppTextButton(
-                    text = stringResource(R.string.birds_close),
-                    onClick = { showPremiumDialog = false }
-                )
-            }
-        )
     }
 }
 
@@ -346,8 +300,7 @@ private fun BirdsListPreviewContent() {
     BirdsListScreen(
         state = previewState,
         onBirdClick = {},
-        onAddBirdClick = {},
-        onUpgradeClick = {}
+        onAddBirdClick = {}
     )
 }
 

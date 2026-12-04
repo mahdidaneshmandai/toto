@@ -3,8 +3,6 @@ package com.example.ui.viewmodel
 import com.example.data.db.ParrotRepository
 import com.example.data.db.SettingsDataStore
 import com.example.data.model.*
-import com.example.domain.service.PremiumLimits
-import com.example.domain.service.PremiumService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,9 +25,7 @@ data class ParrotUiState(
     val trainingSessions: List<TrainingSession> = emptyList(),
     val vocabulary: List<VocabularyItem> = emptyList(),
     val breedingEvents: List<BreedingEvent> = emptyList()
-) {
-    val limits: PremiumLimits get() = PremiumService.limitsFor(settings.isPremium)
-}
+)
 
 private data class Tuple5<A, B, C, D, E>(
     val first: A,

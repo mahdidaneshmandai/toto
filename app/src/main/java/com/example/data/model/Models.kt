@@ -222,8 +222,7 @@ data class AppSettings(
     val onboardingDone: Boolean = false,
     val medicalDisclaimerAccepted: Boolean = false,
     val selectedBirdId: String? = null,
-    val demoDataLoaded: Boolean = false,
-    val isPremium: Boolean = false
+    val demoDataLoaded: Boolean = false
 )
 
 // سهم رژیم غذایی گونه (درصد)
@@ -254,8 +253,7 @@ data class Species(
     val dietNotes: String,
     val commonDiseases: List<String>,
     val enrichment: List<String>,
-    val careTips: List<String>,
-    val freeTier: Boolean
+    val careTips: List<String>
 )
 
 // دسته‌بندی خوراکی‌ها
@@ -286,8 +284,7 @@ data class Food(
     val category: FoodCategory,
     val status: FoodStatus,
     val reason: String,
-    val servingTip: String? = null,
-    val freeTier: Boolean
+    val servingTip: String? = null
 )
 
 // خطرات خانگی
