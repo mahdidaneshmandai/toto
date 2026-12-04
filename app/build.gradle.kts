@@ -32,7 +32,7 @@ android {
     applicationId = (project.findProperty("APP_ID") as String?) ?: "com.aistudio.parrotyar.mkrxqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = (project.findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 2
+    versionCode = (project.findProperty("VERSION_CODE") as String?)?.toIntOrNull() ?: 3
     versionName = "1.0.0"
 
     val escapedCertSha256 = resolveReleaseCertSha256().replace("\\", "\\\\").replace("\"", "\\\"")

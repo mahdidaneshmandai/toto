@@ -294,7 +294,7 @@ class ParrotYarDebugAgentTest {
         )
         assertTrue(myketClean.allowed)
 
-        // ارسال مستقیم فایل APK بدون فروشگاه -> مسدود
+        // نصب بدون فروشگاه مجاز (sideload) -> فقط هشدار در threats و عدم مسدودسازی
         val sideload = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
             installerPackage = null,
@@ -306,8 +306,25 @@ class ParrotYarDebugAgentTest {
             hasHookLibraries = false,
             hasSuBinary = false
         )
-        assertFalse(sideload.allowed)
+        assertTrue(sideload.allowed)
         assertEquals(IntegrityStatus.UNTRUSTED_INSTALLER, sideload.status)
+        assertTrue("untrusted_installer" in sideload.threats)
+
+        // وجود su بدون ابزار کرک/هوک -> فقط هشدار در threats و عدم مسدودسازی
+        val suOnly = SecurityIntegrityManager.evaluatePolicy(
+            isDebugBuild = false,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            certSha256 = expectedCert,
+            expectedReleaseCertSha256 = expectedCert,
+            debuggableFlag = false,
+            debuggerAttached = false,
+            hasTamperApps = false,
+            hasHookLibraries = false,
+            hasSuBinary = true
+        )
+        assertTrue(suOnly.allowed)
+        assertEquals(IntegrityStatus.VERIFIED, suOnly.status)
+        assertTrue("su_binary" in suOnly.threats)
 
         // امضای دستکاری‌شده (Re-sign APK) -> مسدود
         val reSigned = SecurityIntegrityManager.evaluatePolicy(
@@ -323,8 +340,9 @@ class ParrotYarDebugAgentTest {
         )
         assertFalse(reSigned.allowed)
         assertEquals(IntegrityStatus.INVALID_SIGNATURE, reSigned.status)
+        assertTrue("signature_mismatch" in reSigned.threats)
 
-        // وجود ابزار کرک / Frida / Xposed / روت -> مسدود
+        // وجود ابزار کرک / Frida / Xposed -> مسدود
         val hooked = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
             installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
@@ -338,6 +356,25 @@ class ParrotYarDebugAgentTest {
         )
         assertFalse(hooked.allowed)
         assertEquals(IntegrityStatus.TAMPER_OR_HOOK_DETECTED, hooked.status)
+        assertTrue("patcher_or_root_app" in hooked.threats)
+        assertTrue("hook_library" in hooked.threats)
+
+        // فعال بودن debuggableFlag یا debuggerAttached در نسخه انتشار -> مسدود
+        val debugged = SecurityIntegrityManager.evaluatePolicy(
+            isDebugBuild = false,
+            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            certSha256 = expectedCert,
+            expectedReleaseCertSha256 = expectedCert,
+            debuggableFlag = true,
+            debuggerAttached = true,
+            hasTamperApps = false,
+            hasHookLibraries = false,
+            hasSuBinary = false
+        )
+        assertFalse(debugged.allowed)
+        assertEquals(IntegrityStatus.TAMPER_OR_HOOK_DETECTED, debugged.status)
+        assertTrue("debuggable_flag" in debugged.threats)
+        assertTrue("debugger_attached" in debugged.threats)
 
         // مقدار TEMP برای گواهی پیکربندی‌نشده نباید باعث قفل نسخه انتشار شود
         val tempCertReport = SecurityIntegrityManager.evaluatePolicy(

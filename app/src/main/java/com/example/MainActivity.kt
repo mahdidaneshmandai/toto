@@ -12,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -21,7 +20,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.security.IntegrityReport
 import com.example.security.IntegrityStatus
-import com.example.security.SecurityIntegrityManager
 import com.example.ui.navigation.ParrotYarAppNavigation
 import com.example.ui.theme.ParrotYarTheme
 import com.example.ui.viewmodel.AppViewModel
@@ -65,10 +63,9 @@ private fun StoreIntegrityGateScreen(
     report: IntegrityReport,
     onRecheck: () -> Unit
 ) {
-    val context = LocalContext.current
     val reasonText = when (report.status) {
         IntegrityStatus.UNTRUSTED_INSTALLER ->
-            "نسخه طوطی‌یار روی این دستگاه از فروشگاه‌های رسمی (کافه‌بازار یا مایکت) نصب نشده است. برای حمایت از تولید محتوای علمی و دسترسی ایمن، برنامه را فقط از کافه‌بازار یا مایکت دریافت کنید."
+            "نسخه طوطی‌یار روی این دستگاه از فروشگاه رسمی نصب نشده است."
         IntegrityStatus.INVALID_SIGNATURE ->
             "امضای دیجیتال این فایل با نسخه اصلی طوطی‌یار مطابقت ندارد و ممکن است دستکاری شده باشد."
         IntegrityStatus.TAMPER_OR_HOOK_DETECTED ->
@@ -113,21 +110,15 @@ private fun StoreIntegrityGateScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = { SecurityIntegrityManager.openOfficialStore(context, preferMyket = false) },
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Text("دریافت از کافه‌بازار")
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { SecurityIntegrityManager.openOfficialStore(context, preferMyket = true) },
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Text("دریافت از مایکت")
-            }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "لطفاً برنامه را از فروشگاه رسمی نصب کنید",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(12.dp))
             TextButton(onClick = onRecheck) {
                 Text("بررسی مجدد اصالت")
             }

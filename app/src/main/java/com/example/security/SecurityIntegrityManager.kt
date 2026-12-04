@@ -1,10 +1,8 @@
 package com.example.security
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Debug
 import com.example.BuildConfig
@@ -118,6 +116,7 @@ object SecurityIntegrityManager {
 
         val threats = mutableListOf<String>()
         var status = IntegrityStatus.VERIFIED
+        var blocked = false
 
         // ۱. بررسی امضای دیجیتال گواهی انتشار (جلوگیری از Re-sign با Apktool / Lucky Patcher)
         val expectedNormalized = expectedReleaseCertSha256.trim().replace(":", "").uppercase()
@@ -128,26 +127,32 @@ object SecurityIntegrityManager {
         if (hasConfiguredReleaseCert && certSha256 != null && certSha256 != expectedNormalized) {
             status = IntegrityStatus.INVALID_SIGNATURE
             threats.add("signature_mismatch")
+            blocked = true
         }
 
-        // ۲. بررسی نصب از فروشگاه‌های مجاز (کافه‌بازار، مایکت یا گوگل‌پلی)
+        // ۲. بررسی نصب از فروشگاه‌های مجاز (کافه‌بازار، مایکت یا گوگل‌پلی) — فقط ثبت هشدار بدون مسدودسازی
         if (installerPackage == null || installerPackage !in APPROVED_INSTALLERS) {
             if (status == IntegrityStatus.VERIFIED) status = IntegrityStatus.UNTRUSTED_INSTALLER
             threats.add("untrusted_installer")
         }
 
-        // ۳. بررسی دستکاری، دیباگر، ابزار کرک، روت و تزریق کتابخانه (Frida / Xposed)
-        if (debuggableFlag || debuggerAttached || hasTamperApps || hasHookLibraries || hasSuBinary) {
+        // ۳. بررسی دستکاری، دیباگر، ابزار کرک و تزریق کتابخانه (Frida / Xposed)
+        if (debuggableFlag || debuggerAttached || hasTamperApps || hasHookLibraries) {
             status = IntegrityStatus.TAMPER_OR_HOOK_DETECTED
             if (debuggableFlag) threats.add("debuggable_flag")
             if (debuggerAttached) threats.add("debugger_attached")
             if (hasTamperApps) threats.add("patcher_or_root_app")
             if (hasHookLibraries) threats.add("hook_library")
-            if (hasSuBinary) threats.add("su_binary")
+            blocked = true
+        }
+
+        // وجود su صرفاً به عنوان هشدار ثبت می‌شود و برنامه را مسدود نمی‌کند
+        if (hasSuBinary) {
+            threats.add("su_binary")
         }
 
         return IntegrityReport(
-            allowed = threats.isEmpty(),
+            allowed = !blocked,
             status = status,
             installerPackage = installerPackage,
             installerLabelFa = installerLabel,
@@ -215,32 +220,5 @@ object SecurityIntegrityManager {
                 }
             }
         }.getOrDefault(false)
-    }
-
-    // باز کردن صفحه رسمی برنامه در کافه‌بازار یا مایکت برای دریافت نسخه رسمی
-    fun openOfficialStore(context: Context, preferMyket: Boolean = false): Boolean {
-        val pkg = context.packageName
-        val uriCandidates = if (preferMyket) {
-            listOf(
-                "myket://details?id=$pkg",
-                "https://myket.ir/app/$pkg"
-            )
-        } else {
-            listOf(
-                "bazaar://details?id=$pkg",
-                "https://cafebazaar.ir/app/$pkg"
-            )
-        }
-        for (raw in uriCandidates) {
-            val launched = runCatching {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-                true
-            }.getOrDefault(false)
-            if (launched) return true
-        }
-        return false
     }
 }
