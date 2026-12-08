@@ -12,7 +12,6 @@ import java.security.MessageDigest
 // وضعیت بررسی اصالت و امنیت اجرا
 enum class IntegrityStatus {
     VERIFIED,
-    UNTRUSTED_INSTALLER,
     INVALID_SIGNATURE,
     TAMPER_OR_HOOK_DETECTED
 }
@@ -20,31 +19,20 @@ enum class IntegrityStatus {
 data class IntegrityReport(
     val allowed: Boolean,
     val status: IntegrityStatus,
-    val installerPackage: String?,
-    val installerLabelFa: String,
+    val installerPackage: String? = null,
+    val installerLabelFa: String = "نامشخص",
     val certSha256: String?,
-    val threats: List<String>
+    val threats: List<String>,
+    val warnings: List<String> = emptyList()
 )
 
-// لایه محافظت ضدکرک، ضددستکاری، بررسی منبع نصب (کافه‌بازار / مایکت) و تشخیص ابزارهای هک
+// لایه محافظت ضدکرک، ضددستکاری، بررسی امضای انتشار و تشخیص ابزارهای هک
 object SecurityIntegrityManager {
-
-    const val BAZAAR_PACKAGE = "com.farsitel.bazaar"
-    const val MYKET_PACKAGE = "ir.mservices.market"
-    const val PLAY_PACKAGE = "com.android.vending"
-
-    private val APPROVED_INSTALLERS = mapOf(
-        BAZAAR_PACKAGE to "کافه‌بازار",
-        MYKET_PACKAGE to "مایکت",
-        PLAY_PACKAGE to "گوگل‌پلی"
-    )
 
     private val KNOWN_TAMPER_PACKAGES = listOf(
         "com.chelpus.lackypatch",
         "com.dimonvideo.luckypatcher",
         "com.forpda.lp",
-        "com.android.vending.billing.InAppBillingService.CRACK",
-        "com.android.vending.billing.InAppBillingService.LOCK",
         "com.android.vendinc",
         "uret.jasi2169.patcher",
         "ru.sxbufo.freedom",
@@ -52,9 +40,7 @@ object SecurityIntegrityManager {
         "de.robv.android.xposed.installer",
         "org.meowcat.edxposed.manager",
         "top.canyie.dreamland.manager",
-        "org.lsposed.manager",
-        "com.topjohnwu.magisk",
-        "io.github.vvb2060.magisk"
+        "org.lsposed.manager"
     )
 
     private val SU_PATHS = listOf(
@@ -68,7 +54,6 @@ object SecurityIntegrityManager {
 
     // بررسی جامع امنیت و اصالت نسخه در زمان اجرا
     fun verifyEnvironment(context: Context): IntegrityReport {
-        val installer = getInstallerPackage(context)
         val certHash = getSigningCertSha256(context)
         val debuggableFlag = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val debuggerAttached = Debug.isDebuggerConnected() || Debug.waitingForDebugger()
@@ -78,7 +63,7 @@ object SecurityIntegrityManager {
 
         return evaluatePolicy(
             isDebugBuild = BuildConfig.DEBUG,
-            installerPackage = installer,
+            installerPackage = null,
             certSha256 = certHash,
             expectedReleaseCertSha256 = BuildConfig.RELEASE_CERT_SHA256,
             debuggableFlag = debuggableFlag,
@@ -92,7 +77,7 @@ object SecurityIntegrityManager {
     // ارزیابی خالص سیاست امنیتی (قابل تست دقیق در تست‌های واحد)
     fun evaluatePolicy(
         isDebugBuild: Boolean,
-        installerPackage: String?,
+        installerPackage: String? = null,
         certSha256: String?,
         expectedReleaseCertSha256: String,
         debuggableFlag: Boolean,
@@ -101,22 +86,21 @@ object SecurityIntegrityManager {
         hasHookLibraries: Boolean,
         hasSuBinary: Boolean
     ): IntegrityReport {
-        val installerLabel = APPROVED_INSTALLERS[installerPackage] ?: "منبع ناشناخته یا ارسال مستقیم فایل"
-
         if (isDebugBuild) {
             return IntegrityReport(
                 allowed = true,
                 status = IntegrityStatus.VERIFIED,
-                installerPackage = installerPackage,
+                installerPackage = null,
                 installerLabelFa = "حالت توسعه و پیش‌نمایش",
                 certSha256 = certSha256,
-                threats = emptyList()
+                threats = emptyList(),
+                warnings = emptyList()
             )
         }
 
         val threats = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
         var status = IntegrityStatus.VERIFIED
-        var blocked = false
 
         // ۱. بررسی امضای دیجیتال گواهی انتشار (جلوگیری از Re-sign با Apktool / Lucky Patcher)
         val expectedNormalized = expectedReleaseCertSha256.trim().replace(":", "").uppercase()
@@ -127,50 +111,31 @@ object SecurityIntegrityManager {
         if (hasConfiguredReleaseCert && certSha256 != null && certSha256 != expectedNormalized) {
             status = IntegrityStatus.INVALID_SIGNATURE
             threats.add("signature_mismatch")
-            blocked = true
         }
 
-        // ۲. بررسی نصب از فروشگاه‌های مجاز (کافه‌بازار، مایکت یا گوگل‌پلی) — فقط ثبت هشدار بدون مسدودسازی
-        if (installerPackage == null || installerPackage !in APPROVED_INSTALLERS) {
-            if (status == IntegrityStatus.VERIFIED) status = IntegrityStatus.UNTRUSTED_INSTALLER
-            threats.add("untrusted_installer")
-        }
-
-        // ۳. بررسی دستکاری، دیباگر، ابزار کرک و تزریق کتابخانه (Frida / Xposed)
+        // ۲. بررسی دستکاری، دیباگر، ابزار کرک و تزریق کتابخانه (Frida / Xposed)
         if (debuggableFlag || debuggerAttached || hasTamperApps || hasHookLibraries) {
             status = IntegrityStatus.TAMPER_OR_HOOK_DETECTED
             if (debuggableFlag) threats.add("debuggable_flag")
             if (debuggerAttached) threats.add("debugger_attached")
-            if (hasTamperApps) threats.add("patcher_or_root_app")
+            if (hasTamperApps) threats.add("patcher_app")
             if (hasHookLibraries) threats.add("hook_library")
-            blocked = true
         }
 
-        // وجود su صرفاً به عنوان هشدار ثبت می‌شود و برنامه را مسدود نمی‌کند
+        // ۳. وجود su صرفاً به عنوان هشدار ثبت می‌شود و برنامه را مسدود نمی‌کند
         if (hasSuBinary) {
-            threats.add("su_binary")
+            warnings.add("su_binary")
         }
 
         return IntegrityReport(
-            allowed = !blocked,
+            allowed = threats.isEmpty(),
             status = status,
-            installerPackage = installerPackage,
-            installerLabelFa = installerLabel,
+            installerPackage = null,
+            installerLabelFa = "نامشخص",
             certSha256 = certSha256,
-            threats = threats
+            threats = threats,
+            warnings = warnings
         )
-    }
-
-    fun getInstallerPackage(context: Context): String? {
-        return runCatching {
-            val pm = context.packageManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                pm.getInstallSourceInfo(context.packageName).installingPackageName
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getInstallerPackageName(context.packageName)
-            }
-        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")

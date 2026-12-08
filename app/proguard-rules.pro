@@ -14,11 +14,17 @@
     public static int e(...);
 }
 
-# حفظ کلاس‌های پایگاه داده Room و مدل‌های داده ضروری
+# حفظ کلاس‌های پایگاه داده Room، مدل‌ها، enumها و سرویس‌های ضروری در R8
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -keepclassmembers class * {
     @androidx.room.Dao *;
+}
+-keep class com.example.data.db.** { *; }
+-keep class com.example.data.model.** { *; }
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 -keep class com.example.ParrotYarApp { *; }
 -keep class com.example.MainActivity { *; }

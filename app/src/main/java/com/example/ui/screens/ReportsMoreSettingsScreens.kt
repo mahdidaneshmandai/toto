@@ -445,13 +445,18 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             Icons.Default.VerifiedUser,
-                            contentDescription = "وضعیت منبع نصب",
+                            contentDescription = "وضعیت امنیت نسخه",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
+                        val securityStatusText = if ("su_binary" in integrity.warnings) {
+                            "وضعیت امنیت نسخه: تأییدشده (هشدار دستگاه روت‌شده)"
+                        } else {
+                            "وضعیت امنیت نسخه: تأییدشده"
+                        }
                         Text(
-                            text = "منبع نصب: ${integrity.installerLabelFa}",
+                            text = securityStatusText,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )

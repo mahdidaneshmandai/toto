@@ -248,7 +248,7 @@ class ParrotYarDebugAgentTest {
     }
 
     @Test
-    fun securityIntegrityPolicyBlocksCracksSideloadAndTamperInRelease() {
+    fun securityIntegrityPolicyBlocksCracksTamperAndAllowsUnknownInstallerOrSuWarningInRelease() {
         val expectedCert = "AABBCCDD11223344"
 
         // در بیلد دیباگ همیشه اجازه تست/پیش‌نمایش می‌دهد
@@ -264,38 +264,10 @@ class ParrotYarDebugAgentTest {
             hasSuBinary = true
         )
         assertTrue(devReport.allowed)
+        assertEquals(IntegrityStatus.VERIFIED, devReport.status)
 
-        // نصب از کافه‌بازار با گواهی منطبق و محیط پاک -> مجاز
-        val bazaarClean = SecurityIntegrityManager.evaluatePolicy(
-            isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
-            certSha256 = expectedCert,
-            expectedReleaseCertSha256 = expectedCert,
-            debuggableFlag = false,
-            debuggerAttached = false,
-            hasTamperApps = false,
-            hasHookLibraries = false,
-            hasSuBinary = false
-        )
-        assertTrue(bazaarClean.allowed)
-        assertEquals(IntegrityStatus.VERIFIED, bazaarClean.status)
-
-        // نصب از مایکت -> مجاز
-        val myketClean = SecurityIntegrityManager.evaluatePolicy(
-            isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.MYKET_PACKAGE,
-            certSha256 = expectedCert,
-            expectedReleaseCertSha256 = expectedCert,
-            debuggableFlag = false,
-            debuggerAttached = false,
-            hasTamperApps = false,
-            hasHookLibraries = false,
-            hasSuBinary = false
-        )
-        assertTrue(myketClean.allowed)
-
-        // نصب بدون فروشگاه مجاز (sideload) -> فقط هشدار در threats و عدم مسدودسازی
-        val sideload = SecurityIntegrityManager.evaluatePolicy(
+        // نصب از هر منبع یا نصب مستقیم (sideload) با گواهی منطبق و محیط پاک -> مجاز و بی‌اثر
+        val cleanUnknownInstaller = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
             installerPackage = null,
             certSha256 = expectedCert,
@@ -306,14 +278,15 @@ class ParrotYarDebugAgentTest {
             hasHookLibraries = false,
             hasSuBinary = false
         )
-        assertTrue(sideload.allowed)
-        assertEquals(IntegrityStatus.UNTRUSTED_INSTALLER, sideload.status)
-        assertTrue("untrusted_installer" in sideload.threats)
+        assertTrue(cleanUnknownInstaller.allowed)
+        assertEquals(IntegrityStatus.VERIFIED, cleanUnknownInstaller.status)
+        assertNull(cleanUnknownInstaller.installerPackage)
+        assertEquals("نامشخص", cleanUnknownInstaller.installerLabelFa)
 
-        // وجود su بدون ابزار کرک/هوک -> فقط هشدار در threats و عدم مسدودسازی
+        // وجود su بدون ابزار کرک/هوک -> فقط هشدار در warnings و عدم مسدودسازی
         val suOnly = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            installerPackage = "ir.some.installer",
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -324,12 +297,13 @@ class ParrotYarDebugAgentTest {
         )
         assertTrue(suOnly.allowed)
         assertEquals(IntegrityStatus.VERIFIED, suOnly.status)
-        assertTrue("su_binary" in suOnly.threats)
+        assertTrue(suOnly.threats.isEmpty())
+        assertTrue("su_binary" in suOnly.warnings)
 
         // امضای دستکاری‌شده (Re-sign APK) -> مسدود
         val reSigned = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            installerPackage = null,
             certSha256 = "000011112222",
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -345,7 +319,7 @@ class ParrotYarDebugAgentTest {
         // وجود ابزار کرک / Frida / Xposed -> مسدود
         val hooked = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            installerPackage = null,
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,
@@ -356,13 +330,13 @@ class ParrotYarDebugAgentTest {
         )
         assertFalse(hooked.allowed)
         assertEquals(IntegrityStatus.TAMPER_OR_HOOK_DETECTED, hooked.status)
-        assertTrue("patcher_or_root_app" in hooked.threats)
+        assertTrue("patcher_app" in hooked.threats)
         assertTrue("hook_library" in hooked.threats)
 
         // فعال بودن debuggableFlag یا debuggerAttached در نسخه انتشار -> مسدود
         val debugged = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            installerPackage = null,
             certSha256 = expectedCert,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = true,
@@ -379,7 +353,7 @@ class ParrotYarDebugAgentTest {
         // مقدار TEMP برای گواهی پیکربندی‌نشده نباید باعث قفل نسخه انتشار شود
         val tempCertReport = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.BAZAAR_PACKAGE,
+            installerPackage = null,
             certSha256 = "DEADCAFE",
             expectedReleaseCertSha256 = "TEMP",
             debuggableFlag = false,
@@ -390,10 +364,10 @@ class ParrotYarDebugAgentTest {
         )
         assertTrue(tempCertReport.allowed)
 
-        // اگر سیستم‌عامل نتوانست اثرانگشت گواهی را بخواند (null)، نباید خریدار واقعی مسدود شود
+        // اگر سیستم‌عامل نتوانست اثرانگشت گواهی را بخواند (null)، نباید کاربر واقعی مسدود شود
         val nullCertReport = SecurityIntegrityManager.evaluatePolicy(
             isDebugBuild = false,
-            installerPackage = SecurityIntegrityManager.PLAY_PACKAGE,
+            installerPackage = null,
             certSha256 = null,
             expectedReleaseCertSha256 = expectedCert,
             debuggableFlag = false,

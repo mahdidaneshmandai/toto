@@ -64,8 +64,6 @@ private fun StoreIntegrityGateScreen(
     onRecheck: () -> Unit
 ) {
     val reasonText = when (report.status) {
-        IntegrityStatus.UNTRUSTED_INSTALLER ->
-            "نسخه طوطی‌یار روی این دستگاه از فروشگاه رسمی نصب نشده است."
         IntegrityStatus.INVALID_SIGNATURE ->
             "امضای دیجیتال این فایل با نسخه اصلی طوطی‌یار مطابقت ندارد و ممکن است دستکاری شده باشد."
         IntegrityStatus.TAMPER_OR_HOOK_DETECTED ->
@@ -98,7 +96,7 @@ private fun StoreIntegrityGateScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "نیاز به دریافت نسخه رسمی طوطی‌یار",
+                text = "مسدودشدن دسترسی به دلیل بررسی امنیتی",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -110,16 +108,11 @@ private fun StoreIntegrityGateScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "لطفاً برنامه را از فروشگاه رسمی نصب کنید",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onRecheck) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onRecheck,
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) {
                 Text("بررسی مجدد اصالت")
             }
         }
